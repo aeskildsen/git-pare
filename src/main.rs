@@ -33,8 +33,8 @@ enum ColorWhen {
 /// also by rebase or squash merge.
 ///
 /// Each PATH is a repository, or a directory to search for repositories.
-/// trim reads only local refs; run `git fetch` first to compare with the
-/// newest remote state.
+/// trim reads only local refs; use --fetch, or run `git fetch` first, to
+/// compare with the newest remote state.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -52,6 +52,12 @@ struct Cli {
     /// not switch a worktree with changes that are not committed.
     #[arg(short, long, requires = "delete")]
     switch: bool,
+
+    /// Fetch from the remote origin before the check, so that a merge on the
+    /// forge is visible although the local default branch is behind. trim
+    /// changes only the remote-tracking refs, not the local branches.
+    #[arg(short, long)]
+    fetch: bool,
 
     /// Also check the branches of the remote origin, from the last fetch.
     /// With --delete, delete them on the remote. A remote branch that changed
@@ -249,8 +255,23 @@ impl Candidate {
 }
 
 fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
-    let repo = gix::open(path).context("cannot open repository")?;
+    let mut repo = gix::open(path).context("cannot open repository")?;
     let mut result = RepoResult::default();
+
+    // A failed fetch is not fatal: the check then uses the refs from the
+    // last fetch, which can miss a branch but does not find a wrong one.
+    if cli.fetch && repo.find_remote(REMOTE).is_ok() {
+        match fetch(path) {
+            // Read the repository again, to see the new refs.
+            Ok(()) => repo = gix::open(path).context("cannot open repository")?,
+            Err(why) => {
+                result
+                    .errors
+                    .push(format!("trim: {name}: cannot fetch {REMOTE}: {why}"));
+                result.failed = true;
+            }
+        }
+    }
 
     let mut candidates = Vec::new();
     let remote_prefix = format!("{REMOTE}/");
@@ -394,6 +415,26 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 
 fn short_id(id: ObjectId) -> String {
     id.to_string()[..10].to_owned()
+}
+
+/// Fetches from the remote with `git fetch`, so that the SSH and credential
+/// configuration of the user apply. The fetch updates the remote-tracking refs
+/// only. It does not prune them and it does not ask for a password, because
+/// trim fetches many repositories in parallel.
+fn fetch(path: &Path) -> std::result::Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["fetch", "--quiet", REMOTE])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
 }
 
 /// Deletes branches on the remote with one `git push`. The git CLI does the

@@ -2,10 +2,11 @@
 
 All important changes to trim are in this file. The format is from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). trim uses [Semantic Versioning](https://semver.org/). Before version 1.0, a change to the minor version (0.1 to 0.2) can change the options or the results. A change to the patch version (0.1.0 to 0.1.1) only fixes problems.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-11
 
 ### Added
 
+- `--fetch` runs `git fetch origin` in each repository before the check. trim then finds a branch that was merged on the forge after the last fetch, also when the local default branch is behind.
 - `just check` again. It runs `just test`, because the tests are fast.
 
 ### Changed

@@ -54,12 +54,13 @@ trim [OPTIONS] [PATHS]...
 
 Each path is a repository or a directory. trim searches a directory for repositories, to a depth of 2 levels. The default path is the current directory.
 
-trim reads only the local refs. Run `git fetch` before trim to get the latest state of the remote.
+trim reads only the local refs. Use `--fetch`, or run `git fetch` before trim, to get the latest state of the remote.
 
 | Option | Function |
 |---|---|
 | `-d`, `--delete` | Delete the branches that trim finds. trim does not delete a branch that is checked out in a worktree. |
 | `-s`, `--switch` | With `--delete`: if the branch of the worktree at the path is stale, switch to the base branch first, then delete the stale branch. See [Switch away from a stale branch](#switch-away-from-a-stale-branch). |
+| `-f`, `--fetch` | Run `git fetch origin` in each repository before the check. See [Fetch first](#fetch-first). |
 | `-r`, `--remotes` | Also check the branches of the remote `origin`. With `--delete`, delete them on the remote. |
 | `-b`, `--base <BRANCH>` | Compare with this branch, not with the default branch. |
 | `--depth <N>` | Search for repositories to this number of directory levels. The default is 2. |
@@ -80,6 +81,14 @@ In a pipe, trim writes one branch on each line, with a tab between the fields. T
 On a terminal, trim uses colour. `--color never` or the `NO_COLOR` environment variable turns the colour off. `--color always` uses colour and the terminal layout also in a pipe, for example `trim --color always | less -R`.
 
 Errors go to stderr. The exit status is 0 if all checks and deletions are successful. It is 1 if an error occurs, and 2 if a path is not a directory.
+
+### Fetch first
+
+A pull request can merge on the forge while a feature branch is still checked out and the local default branch is behind. trim then cannot see the merge until `origin/<default>` has the new commits. With `--fetch`, trim runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and trim needs the `git` command.
+
+The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. trim skips a repository that has no remote `origin`. If a fetch fails (for example, no network), trim shows the error, checks with the refs from the last fetch, and exits with status 1. trim does not ask for a password.
+
+`--fetch --delete --switch` handles the case in one command: trim fetches, sees that the checked-out branch is merged, switches to the local default branch and deletes the branch. The local default branch stays behind `origin/<default>`. Run `git pull` after this.
 
 ### Delete on the remote
 

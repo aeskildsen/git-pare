@@ -166,6 +166,83 @@ fn finds_squash_on_remote_when_local_main_is_behind() {
     assert_eq!(found(cl), vec![pair("feat", "squashed")]);
 }
 
+/// An upstream repository and a clone of it. The clone has `feat` checked
+/// out and local `main` behind. The upstream squash-merged `feat` after the
+/// last fetch of the clone.
+fn merged_after_last_fetch() -> (TempDir, TempDir) {
+    let upstream = new_repo();
+    let up = upstream.path();
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+
+    git(cl, &["checkout", "-q", "-b", "feat"]);
+    commit(cl, "a.txt", "one\n", "a1");
+    commit(cl, "a.txt", "one\ntwo\n", "a2");
+    git(cl, &["push", "-q", "origin", "feat"]);
+
+    git(up, &["merge", "-q", "--squash", "feat"]);
+    git(up, &["commit", "-q", "-m", "squashed feat"]);
+    (upstream, clone)
+}
+
+#[test]
+fn fetch_finds_merge_after_last_fetch() {
+    let (_up, clone) = merged_after_last_fetch();
+    let cl = clone.path();
+    let main_before = git(cl, &["rev-parse", "main"]);
+
+    assert_eq!(lines(&trim(cl, &[])), Vec::<String>::new());
+    assert_eq!(lines(&trim(cl, &["--fetch"])), vec!["feat squashed"]);
+    // The local branches do not move.
+    assert_eq!(git(cl, &["rev-parse", "main"]), main_before);
+}
+
+#[test]
+fn fetch_with_switch_deletes_checked_out_branch() {
+    let (_up, clone) = merged_after_last_fetch();
+    let cl = clone.path();
+    let out = trim(cl, &["--fetch", "--delete", "--switch"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(current_branch(cl), "main");
+    assert_eq!(git(cl, &["branch", "--list", "feat"]), "");
+}
+
+#[test]
+fn fetch_keeps_unmerged_branch() {
+    let (up, clone) = merged_after_last_fetch();
+    let (up, cl) = (up.path(), clone.path());
+    // The upstream has an unrelated commit, and `feat` has a new commit that
+    // the upstream does not have.
+    commit(up, "other.txt", "other\n", "other");
+    commit(cl, "a.txt", "one\ntwo\nthree\n", "a3");
+    assert_eq!(lines(&trim(cl, &["--fetch"])), Vec::<String>::new());
+}
+
+#[test]
+fn fetch_failure_is_reported_and_check_goes_on() {
+    let (up, clone) = squashed_on_remote();
+    let cl = clone.path();
+    drop(up);
+    let out = trim(cl, &["--fetch"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot fetch origin"));
+    assert_eq!(lines(&out), vec!["feat squashed"]);
+}
+
+#[test]
+fn fetch_skips_repository_without_origin() {
+    let repo = new_repo();
+    let d = repo.path();
+    let out = trim(d, &["--fetch"]);
+    assert!(out.status.success());
+    assert!(out.stderr.is_empty());
+}
+
 #[test]
 fn delete_removes_stale_branches_only() {
     let repo = new_repo();
