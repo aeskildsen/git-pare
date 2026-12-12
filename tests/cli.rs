@@ -417,6 +417,98 @@ fn remotes_delete_keeps_branch_that_changed_after_fetch() {
     assert!(git(up, &["branch", "--list", "feat"]).contains("feat"));
 }
 
+/// Adds `n` commits to main with `git fast-import`. One commit for each
+/// `git commit` call would make the test too slow.
+fn many_commits(dir: &Path, n: usize) {
+    let mut stream = String::new();
+    for i in 0..n {
+        let data = format!("{i}\n");
+        let msg = format!("c{i}");
+        stream.push_str(&format!(
+            "commit refs/heads/main\n\
+             committer Test <test@example.invalid> {} +0000\n\
+             data {}\n{msg}\n",
+            1_700_000_000 + i,
+            msg.len()
+        ));
+        if i == 0 {
+            stream.push_str("from refs/heads/main^0\n");
+        }
+        stream.push_str(&format!(
+            "M 644 inline many.txt\ndata {}\n{data}\n",
+            data.len()
+        ));
+    }
+    let mut child = Command::new("git")
+        .args(["fast-import", "--quiet"])
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("git fast-import runs");
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+/// A repository where trim walks more than 5000 commits: an open branch
+/// that forked before 6000 commits on main.
+fn long_walk() -> TempDir {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "a.txt", "a\n", "a");
+    git(d, &["checkout", "-q", "main"]);
+    many_commits(d, 6000);
+    git(d, &["reset", "-q", "--hard"]);
+    repo
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn hints_at_commit_graph_after_long_walk() {
+    let repo = long_walk();
+    let out = trim(repo.path(), &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("without a commit-graph"),
+        "stderr: {}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn no_commit_graph_hint_with_commit_graph() {
+    let repo = long_walk();
+    git(repo.path(), &["commit-graph", "write", "--reachable"]);
+    let out = trim(repo.path(), &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn no_commit_graph_hint_after_short_walk() {
+    let repo = long_walk();
+    let d = repo.path();
+    // A new branch on top of the long history: the walk is short.
+    git(d, &["checkout", "-q", "-b", "new"]);
+    commit(d, "b.txt", "b\n", "b");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["branch", "-q", "-D", "feat"]);
+    let out = trim(d, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stderr(&out), "");
+}
+
 #[test]
 fn skips_repository_without_commits() {
     let dir = TempDir::new().unwrap();

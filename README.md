@@ -138,6 +138,14 @@ The time for a repository increases with the number of commits on the default br
 
 A commit-graph makes trim faster. git writes a commit-graph during maintenance. In Home Assistant core (126,000 commits), a test branch 10,000 commits old takes approximately 3.5 s with a commit-graph. Without a commit-graph, it takes approximately 21 s.
 
+A new clone has no commit-graph, and git writes one only during maintenance, which can take a long time to start in a small or new clone. To write one now, use this command:
+
+```sh
+git commit-graph write --reachable
+```
+
+To keep the commit-graph up to date, use `git maintenance start` in the repository. If trim checks more than 5000 commits in a repository without a commit-graph, it shows this advice on stderr.
+
 ## Documentation
 
 - [`CHANGELOG.md`](CHANGELOG.md): the changes in each release

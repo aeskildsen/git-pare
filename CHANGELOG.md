@@ -7,6 +7,7 @@ All important changes to trim are in this file. The format is from [Keep a Chang
 ### Added
 
 - The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, trim did not find the lower branches of a stack when only the top branch was squash-merged.
+- A hint on stderr when trim checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
 
 ## [0.3.0] - 2026-12-11
 

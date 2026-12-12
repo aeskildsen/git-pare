@@ -19,6 +19,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The only remote that trim reads and changes.
 const REMOTE: &str = "origin";
 
+/// Above this number of walked commits, trim tells the user to write a
+/// commit-graph if the repository has none. Below it, the check is fast
+/// without a commit-graph.
+const GRAPH_HINT_COMMITS: usize = 5000;
+
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 enum ColorWhen {
     /// Colour on a terminal, if the NO_COLOR variable is not set.
@@ -109,6 +114,8 @@ struct RepoResult {
     switched: Option<String>,
     /// Lines for stderr.
     errors: Vec<String>,
+    /// Advice for stderr. It does not change the exit status.
+    hints: Vec<String>,
     failed: bool,
 }
 
@@ -153,8 +160,8 @@ fn main() -> ExitCode {
 
     let mut failed = false;
     for (path, r) in &results {
-        for error in &r.errors {
-            eprintln!("{error}");
+        for line in r.errors.iter().chain(&r.hints) {
+            eprintln!("{line}");
         }
         // The output for a person shows these in the group of the repository.
         if !for_person {
@@ -354,6 +361,14 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         }
     }
 
+    if detector.walked() > GRAPH_HINT_COMMITS && !has_commit_graph(&repo) {
+        result.hints.push(format!(
+            "trim: {name}: checked {} commits without a commit-graph. \
+             `git commit-graph write --reachable` makes trim faster.",
+            detector.walked()
+        ));
+    }
+
     // If the branch of this worktree is stale, switch away from it before
     // the deletes, so that it can go with the other stale branches.
     let mut switch_refused = None;
@@ -430,6 +445,15 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         }
     }
     Ok(result)
+}
+
+/// True unless the commit-graph file is not there. If trim cannot read the
+/// file for a different reason, a new file does not help, so no hint.
+fn has_commit_graph(repo: &gix::Repository) -> bool {
+    match repo.commit_graph() {
+        Ok(_) => true,
+        Err(e) => !e.is_not_found(),
+    }
 }
 
 fn short_id(id: ObjectId) -> String {
