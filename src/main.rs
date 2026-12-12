@@ -324,15 +324,34 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 
     let mut detector = Detector::new(repo.clone());
     let mut classified = Vec::with_capacity(candidates.len());
+    // The tips of rebased and squashed branches, each with the base that
+    // contains it. A merged branch is not necessary here: a branch below it
+    // is also merged.
+    let mut uppers = Vec::new();
     for c in &candidates {
         let mut how = None;
         for base in &bases {
             how = detector.classify(c.tip, base.oid)?;
             if how.is_some() {
+                if how != Some(How::Merged) {
+                    uppers.push((c.tip, base.oid));
+                }
                 break;
             }
         }
         classified.push(how);
+    }
+    // A branch below a stale branch in a stack is also stale.
+    for (c, how) in candidates.iter().zip(classified.iter_mut()) {
+        if how.is_some() {
+            continue;
+        }
+        for &(upper, base) in &uppers {
+            if detector.stacked(c.tip, upper, base)? {
+                *how = Some(How::Stacked);
+                break;
+            }
+        }
     }
 
     // If the branch of this worktree is stale, switch away from it before

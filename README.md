@@ -2,7 +2,7 @@
 
 > Note: Alpha-stage software
 
-trim finds local git branches whose changes are already on the default branch. It finds a branch after a merge, a rebase, or a squash merge. With `--delete`, it deletes these branches.
+trim finds local git branches whose changes are already on the default branch. It finds a branch after a merge, a rebase, or a squash merge, and the lower branches of a stack after a squash merge of the top branch. With `--delete`, it deletes these branches.
 
 `git branch --merged` finds only true merges. When a forge squash-merges a pull request, the branch stays in its list. trim finds that remote branch too.
 
@@ -119,11 +119,12 @@ git branch <name> <commit>
 
 ## How trim finds a stale branch
 
-trim does three checks, in this sequence:
+trim does four checks, in this sequence:
 
 1. **merged**: The default branch contains the last commit of the branch. A new branch without commits also gets this result.
 2. **rebased**: Each commit on the branch has a commit with the same patch-id on the default branch. A rebase merge or a cherry-pick gives this result.
 3. **squashed**: The full change of the branch has the same patch-id as one commit on the default branch. A squash merge gives this result.
+4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. trim also makes sure that the upper branch still changes each file that the lower branch changes. If a later commit removed the change of the lower branch from the file completely, trim does not show the lower branch. trim does not see a removal from one part of a file.
 
 A patch-id is a hash of a change. It does not include line numbers or whitespace. Thus, a change keeps its patch-id when it moves to a different parent commit. trim calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
 

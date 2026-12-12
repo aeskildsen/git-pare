@@ -143,6 +143,64 @@ fn ignores_squash_with_later_work_on_branch() {
     assert_eq!(found(d), vec![]);
 }
 
+/// A stack of two branches: `lower` points at the first commit of `feat`.
+fn stacked_feature(dir: &Path) {
+    diverged_feature(dir);
+    git(dir, &["branch", "lower", "feat~1"]);
+}
+
+#[test]
+fn finds_branch_stacked_under_squashed_branch() {
+    let repo = new_repo();
+    let d = repo.path();
+    stacked_feature(d);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    assert_eq!(
+        found(d),
+        vec![pair("feat", "squashed"), pair("lower", "stacked")]
+    );
+}
+
+#[test]
+fn ignores_branch_stacked_under_unmerged_branch() {
+    let repo = new_repo();
+    let d = repo.path();
+    stacked_feature(d);
+    assert_eq!(found(d), vec![]);
+}
+
+#[test]
+fn ignores_branch_that_forks_from_squashed_branch() {
+    let repo = new_repo();
+    let d = repo.path();
+    stacked_feature(d);
+    git(d, &["checkout", "-q", "lower"]);
+    commit(d, "b.txt", "b\n", "b");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
+#[test]
+fn ignores_stacked_branch_whose_change_the_upper_branch_removed() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "a.txt", "a\n", "add a");
+    git(d, &["branch", "lower"]);
+    git(d, &["rm", "-q", "a.txt"]);
+    git(d, &["commit", "-q", "-m", "remove a"]);
+    commit(d, "b.txt", "b\n", "add b");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    // The squash commit adds only b.txt. The change of `lower` (a.txt) is
+    // not on main.
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
 #[test]
 fn finds_squash_on_remote_when_local_main_is_behind() {
     let upstream = new_repo();

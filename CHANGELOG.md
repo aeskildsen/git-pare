@@ -2,6 +2,12 @@
 
 All important changes to trim are in this file. The format is from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). trim uses [Semantic Versioning](https://semver.org/). Before version 1.0, a change to the minor version (0.1 to 0.2) can change the options or the results. A change to the patch version (0.1.0 to 0.1.1) only fixes problems.
 
+## [Unreleased]
+
+### Added
+
+- The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, trim did not find the lower branches of a stack when only the top branch was squash-merged.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

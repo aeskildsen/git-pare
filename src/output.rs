@@ -42,6 +42,7 @@ impl Painter {
             How::Merged => AnsiColor::Green,
             How::Rebased => AnsiColor::Cyan,
             How::Squashed => AnsiColor::Magenta,
+            How::Stacked => AnsiColor::Blue,
         }
         .on_default();
         self.paint(style, &format!("{:width$}", how.as_str()))
