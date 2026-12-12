@@ -8,6 +8,11 @@
 //! 3. `squashed`: the full diff of the branch, from the merge base to the tip,
 //!    has the same patch-id as one commit on the base. Squash merges give this
 //!    result.
+//! 4. `stacked`: the branch is part of a branch that has one of the results
+//!    above. Its tip is an ancestor of the tip of that upper branch, and the
+//!    upper branch keeps a change in each file that the branch changes. A
+//!    stack of pull requests, where only the top one was squash-merged, gives
+//!    this result.
 //!
 //! A patch-id is a hash of a diff that ignores line numbers and whitespace, so
 //! the same change gives the same id after it moves to a different parent.
@@ -33,6 +38,7 @@ pub enum How {
     Merged,
     Rebased,
     Squashed,
+    Stacked,
 }
 
 impl How {
@@ -41,6 +47,7 @@ impl How {
             How::Merged => "merged",
             How::Rebased => "rebased",
             How::Squashed => "squashed",
+            How::Stacked => "stacked",
         }
     }
 }
@@ -75,6 +82,9 @@ pub struct Detector {
     state: State,
     patch_ids: HashMap<ObjectId, Option<PatchId>>,
     paths: HashMap<ObjectId, Option<Paths>>,
+    /// For each rebased or squashed tip and its base: the commits of the
+    /// branch, from the merge base to the tip.
+    stale_ranges: HashMap<(ObjectId, ObjectId), HashSet<ObjectId>>,
 }
 
 impl Detector {
@@ -88,6 +98,7 @@ impl Detector {
             state: State::default(),
             patch_ids: HashMap::new(),
             paths: HashMap::new(),
+            stale_ranges: HashMap::new(),
         }
     }
 
@@ -151,6 +162,7 @@ impl Detector {
                 }
             }
             if all_found {
+                self.keep_range(tip, base, branch_commits);
                 return Ok(Some(How::Rebased));
             }
         }
@@ -158,9 +170,63 @@ impl Detector {
         if let Some(id) = net_id
             && on_base.contains(&id)
         {
+            self.keep_range(tip, base, branch_commits);
             return Ok(Some(How::Squashed));
         }
         Ok(None)
+    }
+
+    /// Returns true if the branch at `tip` is a lower part of the branch at
+    /// `upper`, and `upper` is in `base` (merged, rebased or squashed).
+    ///
+    /// `upper` must be a tip that [`Detector::classify`] found rebased or
+    /// squashed against `base`. `tip` must be a branch that `classify` did
+    /// not find. `tip` must be an ancestor of `upper`, so each commit of the branch is
+    /// also a commit of the upper branch. The upper branch must also change
+    /// each file that the branch changes, both compared with their merge base
+    /// with `base`. Without this condition, a later commit of the upper
+    /// branch can remove the change of the branch, and the change is then not
+    /// in `base`. This check sees a change that a later commit removes from a
+    /// file completely. It does not see a change that a later commit removes
+    /// from one part of a file only.
+    pub fn stacked(&mut self, tip: ObjectId, upper: ObjectId, base: ObjectId) -> Result<bool> {
+        if tip == upper {
+            return Ok(false);
+        }
+        // A branch that is not merged is an ancestor of `upper` only if its
+        // tip is one of the commits of the upper branch. This lookup is much
+        // faster than a merge-base search on a long history.
+        let in_upper = self
+            .stale_ranges
+            .get(&(upper, base))
+            .is_some_and(|commits| commits.contains(&tip));
+        if !in_upper {
+            return Ok(false);
+        }
+        let Some(paths) = self.net_paths(tip, base)? else {
+            return Ok(false);
+        };
+        let Some(upper_paths) = self.net_paths(upper, base)? else {
+            return Ok(false);
+        };
+        Ok(!paths.is_empty() && paths.is_subset(&upper_paths))
+    }
+
+    fn keep_range(&mut self, tip: ObjectId, base: ObjectId, commits: Vec<ObjectId>) {
+        self.stale_ranges
+            .insert((tip, base), commits.into_iter().collect());
+    }
+
+    /// The files that the branch at `tip` changes, compared with its merge
+    /// base with `base`. `None` if the histories are not related.
+    fn net_paths(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<BTreeSet<Vec<u8>>>> {
+        let Some(merge_base) = self.repo.merge_base(tip, base)? else {
+            return Ok(None);
+        };
+        let old = self.tree_of(merge_base.detach())?;
+        let new = self.tree_of(tip)?;
+        let diff = self.tree_diff(Some(old), new)?;
+        Ok(Some(diff.into_iter().map(|c| c.path).collect()))
     }
 
     /// Commits that `to` can reach and `from` cannot.
