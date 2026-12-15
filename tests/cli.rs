@@ -944,6 +944,39 @@ fn scans_a_repository_once_when_the_path_is_given_twice() {
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
 }
 
+#[test]
+fn says_when_a_path_has_no_repository() {
+    let root = TempDir::new().unwrap();
+    let bare = root.path().join("bare.git");
+    std::fs::create_dir(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    let out = pare(&bare, &[]);
+    assert!(out.status.success());
+    assert!(
+        stderr(&out).contains("no git repository found"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn fetch_does_not_prune_although_the_configuration_says_so() {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["branch", "gone"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    git(cl, &["config", "fetch.prune", "true"]);
+    git(up, &["branch", "-q", "-D", "gone"]);
+
+    let out = pare(cl, &["--fetch", "--remotes"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    // The remote-tracking branch stays: the fetch changes no ref but the
+    // ones that it updates.
+    assert_eq!(lines(&out), vec!["origin/gone merged"]);
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

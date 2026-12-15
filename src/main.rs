@@ -158,7 +158,15 @@ fn main() -> ExitCode {
             eprintln!("git-pare: {}: not a directory", path.display());
             return ExitCode::from(2);
         }
+        let before = repos.len();
         find_repos(path, cli.depth, &mut repos);
+        if repos.len() == before {
+            // A bare repository has no `.git` folder, so the search skips it.
+            eprintln!(
+                "git-pare: {}: no git repository found (a bare repository is not supported)",
+                path.display()
+            );
+        }
     }
     let repos = one_path_per_repository(repos);
 
@@ -615,7 +623,15 @@ fn fetch(path: &Path) -> std::result::Result<(), String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(path)
-        .args(["fetch", "--quiet", REMOTE])
+        // The settings `fetch.prune` and `fetch.recurseSubmodules` of the user
+        // must not change what this fetch does.
+        .args([
+            "fetch",
+            "--quiet",
+            "--no-prune",
+            "--no-recurse-submodules",
+            REMOTE,
+        ])
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
         .output()

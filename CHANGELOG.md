@@ -18,6 +18,8 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ### Fixed
 
+- `--fetch` followed the setting `fetch.prune` of the user, so it could remove remote-tracking branches, although the README said that it does not prune. It now never prunes and never fetches submodules.
+- git-pare now says on stderr when a path has no git repository, for example a bare repository, and does not only show "No stale branches".
 - git-pare scanned a repository twice when a linked worktree was in the same folder, or when a path was given twice. The two scans deleted the same branches at the same time and one of them failed. git-pare now scans each repository once and prefers the main worktree.
 - The same change in another place of a file with repeated lines (for example runs of `}`) had the same patch-id, so git-pare could show a branch whose change was in a different place on the default branch. git-pare now uses more context lines (up to 48) for a change in a place that the file repeats. If the place is still not clear, the change has no patch-id, and git-pare does not show the branch.
 - `--remotes --delete` deleted a branch on the remote when only the local default branch contained it, for example after a merge that was not pushed. The remote branch could be the only published copy of the work. A branch on the remote is now compared with `origin/<default>` only.
