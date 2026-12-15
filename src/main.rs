@@ -434,8 +434,27 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     let mut to_delete_on_remote = Vec::new();
     for (c, how) in candidates.into_iter().zip(classified) {
         let Some(how) = how else { continue };
+        // From here on, a failure must not hide what is already deleted: the
+        // restore commit of each deleted branch is in the result.
+        let time = match repo.find_commit(c.tip).map(|commit| commit.time()) {
+            Ok(Ok(time)) => time.seconds,
+            Ok(Err(e)) => {
+                result
+                    .errors
+                    .push(format!("git-pare: {name}: {}: {e}", c.name));
+                result.failed = true;
+                continue;
+            }
+            Err(e) => {
+                result
+                    .errors
+                    .push(format!("git-pare: {name}: {}: {e}", c.name));
+                result.failed = true;
+                continue;
+            }
+        };
         let found = Found {
-            time: repo.find_commit(c.tip)?.time()?.seconds,
+            time,
             branch: c.name.clone(),
             how,
         };
@@ -448,15 +467,20 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             let why = if here { switch_refused.clone() } else { None };
             result.kept.push(Kept { found, why, here });
         } else {
-            // The delete fails if the branch moved after git-pare read it.
-            repo.find_reference(format!("refs/heads/{}", c.name).as_str())?
-                .delete()
-                .with_context(|| format!("cannot delete {}", c.name))?;
-            // The tip lets the user restore the branch: git branch <name> <tip>
-            result.deleted.push(Deleted {
-                found,
-                tip: short_id(c.tip),
-            });
+            match delete_branch(&repo, &c.name, c.tip) {
+                // The tip lets the user restore the branch:
+                // git branch <name> <tip>
+                Ok(()) => result.deleted.push(Deleted {
+                    found,
+                    tip: short_id(c.tip),
+                }),
+                Err(e) => {
+                    result
+                        .errors
+                        .push(format!("git-pare: {name}: cannot delete {}: {e:#}", c.name));
+                    result.failed = true;
+                }
+            }
         }
     }
 
@@ -465,7 +489,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             .iter()
             .map(|(b, tip, _)| (b.clone(), *tip))
             .collect();
-        let outcome = delete_on_remote(path, &refs)?;
+        let outcome = delete_on_remote(path, &refs).unwrap_or_else(|e| {
+            // The push did not start. Give the reason for each branch.
+            let why = format!("{e:#}");
+            refs.iter()
+                .map(|(branch, _)| (branch.clone(), Err(why.clone())))
+                .collect()
+        });
         for (branch, tip, found) in to_delete_on_remote {
             match outcome.get(&branch) {
                 Some(Ok(())) => result.deleted.push(Deleted {
@@ -488,6 +518,19 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         }
     }
     Ok(result)
+}
+
+/// Deletes the local branch `name`, but only if it still has the commit `tip`
+/// that the check found. If the branch moved in the meantime, it stays.
+fn delete_branch(repo: &gix::Repository, name: &str, tip: ObjectId) -> Result<()> {
+    use gix::refs::Target;
+    use gix::refs::transaction::{PreviousValue, RefEdit};
+    let full: gix::refs::FullName = format!("refs/heads/{name}").try_into()?;
+    repo.edit_reference(RefEdit::delete(
+        full,
+        PreviousValue::MustExistAndMatch(Target::Object(tip)),
+    ))?;
+    Ok(())
 }
 
 /// An explanation for an error in a partial clone: such a repository does not
@@ -822,4 +865,47 @@ fn age(secs: i64) -> String {
     };
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {unit}{plural} ago")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[test]
+    fn delete_branch_keeps_a_branch_that_moved() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let d = dir.path();
+        git(d, &["init", "-q", "-b", "main"]);
+        git(d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(d, &["branch", "work"]);
+        let checked: ObjectId = git(d, &["rev-parse", "work"]).trim().parse().unwrap();
+        // The branch gets a commit after it was checked.
+        git(d, &["switch", "-q", "work"]);
+        git(d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        git(d, &["switch", "-q", "main"]);
+
+        let repo = gix::open(d).unwrap();
+        assert!(delete_branch(&repo, "work", checked).is_err());
+        assert!(git(d, &["branch", "--list", "work"]).contains("work"));
+
+        let now: ObjectId = git(d, &["rev-parse", "work"]).trim().parse().unwrap();
+        delete_branch(&repo, "work", now).unwrap();
+        assert!(git(d, &["branch", "--list", "work"]).is_empty());
+    }
 }

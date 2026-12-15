@@ -786,6 +786,29 @@ fn man_writes_the_manual_page() {
     assert!(page.contains(r"\-\-protect"), "{page}");
 }
 
+#[test]
+fn failed_delete_does_not_hide_the_other_deletes() {
+    let repo = new_repo();
+    let d = repo.path();
+    for name in ["a1", "b2", "c3"] {
+        git(d, &["branch", name]);
+    }
+    // A lock file stops the delete of b2.
+    std::fs::write(d.join(".git/refs/heads/b2.lock"), "").unwrap();
+    let out = pare(d, &["--delete"]);
+    assert!(!out.status.success());
+    let stdout = String::from_utf8(out.stdout.clone()).unwrap();
+    // The branches before and after the failed one are deleted, and each is
+    // in the output with its commit, so the user can restore it.
+    assert!(stdout.contains("a1") && stdout.contains("c3"), "{stdout}");
+    assert!(
+        stderr(&out).contains("cannot delete b2"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(branches(d), vec!["b2", "main"]);
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

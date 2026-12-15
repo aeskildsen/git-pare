@@ -18,6 +18,8 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ### Fixed
 
+- A delete that failed in a repository (for example because of a lock file) hid the branches that git-pare had already deleted, with their restore commits, and stopped the other deletes. git-pare now reports each deleted branch, shows the error for the failed one, and goes on.
+- git-pare deleted a local branch that got a new commit after the check. The delete now needs the commit that the check found.
 - git-pare deleted a branch while a rebase or a bisect worked on it, because HEAD is a commit then. git-pare now keeps such a branch, also in a linked worktree.
 - In a partial clone, the error said only that an object was missing. It now says that the repository is a partial clone.
 - A change of the indentation was equal to a change of the same line with different whitespace. git-pare now compares the exact lines, so it does not show a branch whose indentation differs from the default branch.
