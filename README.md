@@ -82,6 +82,12 @@ trim never deletes, and does not show, these branches: the default branch, and t
 
 `--unprotect` takes names out of the list above, if you do want trim to delete them: `--unprotect develop`. A name from `--protect` stays protected, also if `--unprotect` has it.
 
+trim also keeps a branch that a rebase or a bisect works on, in the repository or in a linked worktree, as it keeps a checked-out branch. During a rebase, HEAD is a commit and not the branch.
+
+### Shallow and partial clones
+
+In a shallow clone, the history is cut, so trim cannot show that a branch is merged and it does not show the branch. In a partial clone (`git clone --filter=...`), trim stops with an error for the repository and deletes nothing, because it needs file contents that git did not download. `git fetch --refetch` or a full clone solves this.
+
 ### Output
 
 On a terminal, trim shows the branches in groups by repository. Each group has a heading with the name and the path of the repository. A line at the end gives the totals. With `--delete`, a group also shows each checked-out branch that trim did not delete. If `--switch` can delete such a branch, the line at the end tells you.

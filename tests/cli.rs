@@ -6,9 +6,15 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
+    git_with(dir, args, &[])
+}
+
+/// Runs git with more environment variables.
+fn git_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)
+        .envs(env.iter().copied())
         // Isolate the tests from the user's git configuration.
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -492,10 +498,13 @@ fn squashed_on_remote() -> (TempDir, TempDir) {
 
 /// The local branch names of a repository.
 fn branches(dir: &Path) -> Vec<String> {
-    git(dir, &["branch", "--format=%(refname:short)"])
-        .lines()
-        .map(str::to_owned)
-        .collect()
+    git(
+        dir,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect()
 }
 
 /// `develop` and `release/1` point at the commit of `main`, so each is
@@ -623,6 +632,141 @@ fn unprotect_deletes_develop_on_the_remote() {
     let out = trim(cl, &["--remotes", "--delete", "--unprotect", "develop"]);
     assert!(out.status.success());
     assert_eq!(branches(up), vec!["main"]);
+}
+
+/// `feat` has two commits and is merged into `main`.
+fn merged_feature_with_two_commits(dir: &Path) {
+    git(dir, &["checkout", "-q", "-b", "feat"]);
+    commit(dir, "a.txt", "one\n", "a1");
+    commit(dir, "a.txt", "one\ntwo\n", "a2");
+    git(dir, &["checkout", "-q", "main"]);
+    git(dir, &["merge", "-q", "--no-ff", "-m", "merge", "feat"]);
+}
+
+/// Starts an interactive rebase of `feat` that stops after its first
+/// commit. HEAD is then a commit, and the branch `feat` has its old tip.
+fn stop_rebase_of_feature(dir: &Path) {
+    git_with(
+        dir,
+        &["rebase", "-i", "main~1"],
+        &[("GIT_SEQUENCE_EDITOR", "sed -i s/^pick/edit/")],
+    );
+}
+
+#[test]
+fn keeps_branch_that_a_rebase_is_rewriting() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_feature_with_two_commits(d);
+    git(d, &["checkout", "-q", "feat"]);
+    stop_rebase_of_feature(d);
+    let out = trim(d, &["--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["feat", "main"]);
+}
+
+#[test]
+fn keeps_branch_that_a_rebase_in_a_linked_worktree_is_rewriting() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_feature_with_two_commits(d);
+    let linked = TempDir::new().unwrap();
+    let wt = linked.path().join("wt");
+    git(d, &["worktree", "add", "-q", wt.to_str().unwrap(), "feat"]);
+    stop_rebase_of_feature(&wt);
+    let out = trim(d, &["--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["feat", "main"]);
+}
+
+#[test]
+fn keeps_branch_that_a_bisect_started_on() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_feature_with_two_commits(d);
+    git(d, &["checkout", "-q", "feat"]);
+    git(d, &["bisect", "start"]);
+    git(d, &["bisect", "bad", "HEAD"]);
+    git(d, &["bisect", "good", "HEAD~2"]);
+    let out = trim(d, &["--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["feat", "main"]);
+}
+
+/// An upstream with the merged branch `merged` and the open branch `open`.
+fn upstream_with_two_branches() -> TempDir {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["checkout", "-q", "-b", "merged"]);
+    commit(up, "m.txt", "m\n", "merged work");
+    git(up, &["checkout", "-q", "main"]);
+    git(up, &["merge", "-q", "--no-ff", "-m", "merge", "merged"]);
+    git(up, &["checkout", "-q", "-b", "open"]);
+    commit(up, "o.txt", "o\n", "open work");
+    git(up, &["checkout", "-q", "main"]);
+    commit(up, "x.txt", "x\n", "later work on main");
+    upstream
+}
+
+#[test]
+fn shallow_clone_does_not_delete_an_open_branch() {
+    let upstream = upstream_with_two_branches();
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    let url = format!("file://{}", upstream.path().display());
+    git(
+        cl,
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--no-single-branch",
+            &url,
+            ".",
+        ],
+    );
+    for branch in ["merged", "open"] {
+        git(cl, &["branch", branch, &format!("origin/{branch}")]);
+    }
+    assert_eq!(git(cl, &["rev-parse", "--is-shallow-repository"]), "true\n");
+    let out = trim(cl, &["--delete"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The history is cut, so trim cannot prove that a branch is merged. It
+    // keeps each branch.
+    assert_eq!(branches(cl), vec!["main", "merged", "open"]);
+}
+
+#[test]
+fn partial_clone_stops_with_a_message_and_deletes_nothing() {
+    let upstream = upstream_with_two_branches();
+    let up = upstream.path();
+    git(up, &["config", "uploadpack.allowFilter", "true"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    let url = format!("file://{}", up.display());
+    git(
+        cl,
+        &[
+            "clone",
+            "-q",
+            "--filter=blob:none",
+            "--no-single-branch",
+            &url,
+            ".",
+        ],
+    );
+    for branch in ["merged", "open"] {
+        git(cl, &["branch", branch, &format!("origin/{branch}")]);
+    }
+    let out = trim(cl, &["--delete"]);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("partial clone"), "{}", stderr(&out));
+    assert_eq!(branches(cl), vec!["main", "merged", "open"]);
 }
 
 fn lines(out: &Output) -> Vec<String> {

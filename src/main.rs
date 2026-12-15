@@ -151,7 +151,7 @@ fn main() -> ExitCode {
         .map(|path| {
             let name = path.display().to_string();
             let result = scan(path, &name, &cli).unwrap_or_else(|e| RepoResult {
-                errors: vec![format!("trim: {name}: {e:#}")],
+                errors: vec![format!("trim: {name}: {e:#}{}", partial_clone_note(path))],
                 failed: true,
                 ..Default::default()
             });
@@ -472,6 +472,22 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     Ok(result)
 }
 
+/// An explanation for an error in a partial clone: such a repository does not
+/// have all file contents, and trim reads them. trim does not delete anything
+/// in a repository where the check failed.
+fn partial_clone_note(path: &Path) -> &'static str {
+    let partial = gix::open(path).is_ok_and(|repo| {
+        repo.config_snapshot()
+            .boolean(format!("remote.{REMOTE}.promisor").as_str())
+            .unwrap_or(false)
+    });
+    if partial {
+        " (this repository is a partial clone: trim cannot read file contents that git did not download)"
+    } else {
+        ""
+    }
+}
+
 /// True unless the commit-graph file is not there. If trim cannot read the
 /// file for a different reason, a new file does not help, so no hint.
 fn has_commit_graph(repo: &gix::Repository) -> bool {
@@ -714,11 +730,14 @@ fn switch_away(
     Ok(to.to_owned())
 }
 
-/// Branches that HEAD of the main worktree or of a linked worktree points to.
+/// Branches that HEAD of the main worktree or of a linked worktree points to,
+/// and branches that a rebase or a bisect in a worktree works on. During a
+/// rebase or a bisect, HEAD points to a commit, not to the branch.
 fn checked_out_branches(repo: &gix::Repository) -> Result<HashSet<String>> {
     let mut names = HashSet::new();
     for wt in repo.worktrees_including_main()? {
-        if let Some(head) = wt?.head_name()?
+        let wt = wt?;
+        if let Some(head) = wt.head_name()?
             && let Some(name) = head
                 .as_bstr()
                 .to_str()
@@ -727,8 +746,29 @@ fn checked_out_branches(repo: &gix::Repository) -> Result<HashSet<String>> {
         {
             names.insert(name.to_owned());
         }
+        names.extend(branch_in_progress(wt.git_dir()));
     }
     Ok(names)
+}
+
+/// The branch that a rebase or a bisect in the worktree with this git
+/// directory will return to. Git keeps its name in a file of the directory.
+fn branch_in_progress(git_dir: &Path) -> Vec<String> {
+    let read = |file: &str| std::fs::read_to_string(git_dir.join(file)).ok();
+    let mut names = Vec::new();
+    for file in ["rebase-merge/head-name", "rebase-apply/head-name"] {
+        if let Some(head) = read(file)
+            && let Some(name) = head.trim().strip_prefix("refs/heads/")
+        {
+            names.push(name.to_owned());
+        }
+    }
+    // The file holds a branch name, or a commit if the bisect started on a
+    // detached HEAD. A commit id is not the name of a branch that exists.
+    if let Some(start) = read("BISECT_START") {
+        names.push(start.trim().to_owned());
+    }
+    names
 }
 
 /// One branch on each line, with tabs between the fields: repository,

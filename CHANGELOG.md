@@ -16,6 +16,8 @@ All important changes to trim are in this file. The format is from [Keep a Chang
 
 ### Fixed
 
+- trim deleted a branch while a rebase or a bisect worked on it, because HEAD is a commit then. trim now keeps such a branch, also in a linked worktree.
+- In a partial clone, the error said only that an object was missing. It now says that the repository is a partial clone.
 - A change of the indentation was equal to a change of the same line with different whitespace. trim now compares the exact lines, so it does not show a branch whose indentation differs from the default branch.
 - A change of the executable bit was equal to a change of the executable bit in the other direction. The file mode is now part of the patch-id.
 - A lower branch of a stack was shown when a later commit of the upper branch replaced or edited its lines in the same file. trim now compares the lines, not only the file names.
