@@ -85,6 +85,9 @@ pub struct Detector {
     /// For each rebased or squashed tip and its base: the commits of the
     /// branch, from the merge base to the tip.
     stale_ranges: HashMap<(ObjectId, ObjectId), HashSet<ObjectId>>,
+    /// The number of commits that the ranges walked. A commit-graph makes
+    /// each step of the walk faster.
+    walked: usize,
 }
 
 impl Detector {
@@ -99,6 +102,7 @@ impl Detector {
             patch_ids: HashMap::new(),
             paths: HashMap::new(),
             stale_ranges: HashMap::new(),
+            walked: 0,
         }
     }
 
@@ -229,13 +233,19 @@ impl Detector {
         Ok(Some(diff.into_iter().map(|c| c.path).collect()))
     }
 
+    /// The number of commits that the checks walked.
+    pub fn walked(&self) -> usize {
+        self.walked
+    }
+
     /// Commits that `to` can reach and `from` cannot.
-    fn range(&self, from: ObjectId, to: ObjectId) -> Result<Vec<ObjectId>> {
+    fn range(&mut self, from: ObjectId, to: ObjectId) -> Result<Vec<ObjectId>> {
         let walk = self.repo.rev_walk([to]).with_hidden([from]).all()?;
         let mut out = Vec::new();
         for info in walk {
             out.push(info?.id);
         }
+        self.walked += out.len();
         Ok(out)
     }
 
