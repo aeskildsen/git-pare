@@ -897,6 +897,53 @@ fn remotes_keeps_branch_that_only_the_local_base_contains() {
     assert_eq!(branches(cl), vec!["main"]);
 }
 
+#[test]
+fn scans_a_repository_once_when_a_linked_worktree_is_next_to_it() {
+    let root = TempDir::new().unwrap();
+    let main = root.path().join("r");
+    let linked = root.path().join("r-wt");
+    std::fs::create_dir(&main).unwrap();
+    init(&main);
+    for name in ["a1", "b2", "c3"] {
+        git(&main, &["branch", name]);
+    }
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "wt-branch",
+            linked.to_str().unwrap(),
+        ],
+    );
+
+    let out = pare(root.path(), &["--delete"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    // The only message is that the branch of the linked worktree stays,
+    // because it is checked out. It appears once, not once for each scan.
+    assert_eq!(stderr(&out).lines().count(), 1, "{}", stderr(&out));
+    assert!(stderr(&out).contains("wt-branch"), "{}", stderr(&out));
+    assert_eq!(branches(&main), vec!["main", "wt-branch"]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stdout.matches("a1").count(), 1, "{stdout}");
+}
+
+#[test]
+fn scans_a_repository_once_when_the_path_is_given_twice() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["branch", "done"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_git-pare"))
+        .arg(d)
+        .arg(d)
+        .output()
+        .expect("git-pare runs");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

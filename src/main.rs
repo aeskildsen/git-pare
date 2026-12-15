@@ -160,6 +160,7 @@ fn main() -> ExitCode {
         }
         find_repos(path, cli.depth, &mut repos);
     }
+    let repos = one_path_per_repository(repos);
 
     let mut results: Vec<(PathBuf, RepoResult)> = repos
         .par_iter()
@@ -277,6 +278,39 @@ fn find_repos(path: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     for dir in dirs {
         find_repos(&dir, depth - 1, out);
     }
+}
+
+/// Keeps one path for each repository. A linked worktree has its own path, but
+/// it shares the branches with the main worktree, and two scans of the same
+/// branches would delete them at the same time. The main worktree is preferred.
+/// A path that cannot be opened stays: the scan reports the error.
+fn one_path_per_repository(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut by_repository: HashMap<PathBuf, PathBuf> = HashMap::new();
+    let mut unreadable = Vec::new();
+    for path in paths {
+        let key = gix::open(&path)
+            .ok()
+            .and_then(|repo| std::fs::canonicalize(repo.common_dir()).ok());
+        let Some(key) = key else {
+            unreadable.push(path);
+            continue;
+        };
+        match by_repository.get(&key) {
+            // The main worktree has a `.git` folder; a linked one has a file.
+            Some(kept) if kept.join(".git").is_dir() => {}
+            _ if path.join(".git").is_dir() => {
+                by_repository.insert(key, path);
+            }
+            Some(_) => {}
+            None => {
+                by_repository.insert(key, path);
+            }
+        }
+    }
+    let mut paths: Vec<PathBuf> = by_repository.into_values().chain(unreadable).collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// A branch to classify. For a remote branch, `name` has the remote prefix
