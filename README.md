@@ -96,7 +96,7 @@ In a shallow clone, the history is cut, so git-pare cannot show that a branch is
 
 On a terminal, git-pare shows the branches in groups by repository. Each group has a heading with the name and the path of the repository. A line at the end gives the totals. With `--delete`, a group also shows each checked-out branch that git-pare did not delete. If `--switch` can delete such a branch, the line at the end tells you.
 
-In a pipe, git-pare writes one branch on each line, with a tab between the fields. The fields are the repository, the branch, the result and the age of the last commit. With `--delete`, git-pare writes one line for each deleted branch, a line for each switch made by `--switch`, and a message on stderr for each checked-out branch that it did not delete. Use the pipe format in scripts.
+In a pipe, git-pare writes one branch on each line, with a tab between the fields. The fields are the repository, the branch, the result and the age of the last commit. With `--delete`, git-pare writes one line for each deleted branch with these fields: `deleted`, the repository, the branch, the result, the commit to restore the branch, and the word `no-commits` if the branch had no commits of its own (otherwise the field is empty). A switch made by `--switch` is a line with `switched`, the repository and the branch that it switched to. A checked-out branch that git-pare did not delete gets a message on stderr. Use the pipe format in scripts.
 
 On a terminal, git-pare uses colour. `--color never` or the `NO_COLOR` environment variable turns the colour off. `--color always` uses colour and the terminal layout also in a pipe, for example `git pare --color always | less -R`.
 
@@ -141,7 +141,7 @@ git branch <name> <commit>
 
 git-pare does four checks, in this sequence:
 
-1. **merged**: The default branch contains the last commit of the branch. A new branch without commits also gets this result.
+1. **merged**: The default branch contains the last commit of the branch. A new branch without commits also gets this result, and git-pare says "no commits of its own" for it, also when `--delete --switch` switches away from it and deletes it.
 2. **rebased**: Each commit on the branch has a commit with the same patch-id on the default branch. A rebase merge or a cherry-pick gives this result.
 3. **squashed**: The full change of the branch has the same patch-id as one commit on the default branch. A squash merge gives this result.
 4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. git-pare also makes sure that the upper branch still has the change of the lower branch: no later commit of the upper branch touches a line that the lower branch added or the place where it removed lines. If a file is not a regular text file, it must be the same in both branches. If git-pare is not sure, it does not show the lower branch.

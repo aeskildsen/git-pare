@@ -518,7 +518,12 @@ fn delete_removes_stale_branches_only() {
     let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.starts_with("Deleted feat in "), "{stdout}");
+    assert!(stdout.starts_with("deleted\t"), "{stdout}");
+    assert_eq!(
+        delete_fields(&stdout)[0][2..4],
+        ["feat", "squashed"],
+        "{stdout}"
+    );
     let branches = git(d, &["branch", "--format=%(refname:short)"]);
     assert_eq!(branches.lines().collect::<Vec<_>>(), vec!["main", "wip"]);
 }
@@ -557,6 +562,20 @@ fn squashed_on_remote() -> (TempDir, TempDir) {
     git(up, &["commit", "-q", "-m", "squashed feat"]);
     git(cl, &["fetch", "-q"]);
     (upstream, clone)
+}
+
+/// The fields of each `deleted` line of the output in a pipe: event,
+/// repository, branch, result, commit and note.
+fn delete_fields(stdout: &str) -> Vec<Vec<&str>> {
+    stdout
+        .lines()
+        .filter(|l| l.starts_with("deleted\t"))
+        .map(|l| {
+            let fields: Vec<&str> = l.split('\t').collect();
+            assert_eq!(fields.len(), 6, "line: {l}");
+            fields
+        })
+        .collect()
 }
 
 /// The local branch names of a repository.
@@ -977,6 +996,51 @@ fn fetch_does_not_prune_although_the_configuration_says_so() {
     assert_eq!(lines(&out), vec!["origin/gone merged"]);
 }
 
+#[test]
+fn delete_in_a_pipe_has_a_note_for_a_branch_without_commits() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "done"]);
+    commit(d, "a.txt", "a\n", "a");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge", "done"]);
+    // A branch that was just made at the tip of main.
+    git(d, &["branch", "wip"]);
+    let out = pare(d, &["--delete"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let fields = delete_fields(&stdout);
+    let note = |branch: &str| {
+        fields
+            .iter()
+            .find(|f| f[2] == branch)
+            .map(|f| f[5])
+            .unwrap_or("missing")
+    };
+    assert_eq!(note("wip"), "no-commits", "{stdout}");
+    assert_eq!(note("done"), "", "{stdout}");
+    // The fifth field is the commit to restore the branch.
+    assert!(
+        fields
+            .iter()
+            .all(|f| f[4].len() == 10 && f[4].chars().all(|c| c.is_ascii_hexdigit())),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn switch_says_that_the_deleted_branch_had_no_commits() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "new-work"]);
+    let out = pare(d, &["--delete", "--switch"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(current_branch(d), "main");
+    assert!(git(d, &["branch", "--list", "new-work"]).is_empty());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(delete_fields(&stdout)[0][5], "no-commits", "{stdout}");
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -1008,7 +1072,9 @@ fn remotes_delete_removes_branch_on_remote() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("Deleted origin/feat in "), "{stdout}");
+    let fields = delete_fields(&stdout);
+    let remote = fields.iter().find(|f| f[2] == "origin/feat");
+    assert_eq!(remote.map(|f| f[3]), Some("squashed"), "{stdout}");
     assert_eq!(git(up, &["branch", "--format=%(refname:short)"]), "main\n");
     // git push also removes the remote-tracking ref in the clone.
     assert_eq!(
@@ -1308,8 +1374,10 @@ fn switch_moves_to_base_and_deletes() {
     );
     let stdout = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = stdout.lines().collect();
-    assert!(lines[0].starts_with("Switched to main in "), "{stdout}");
-    assert!(lines[1].starts_with("Deleted feat in "), "{stdout}");
+    assert!(lines[0].starts_with("switched\t"), "{stdout}");
+    assert!(lines[0].ends_with("\tmain"), "{stdout}");
+    assert!(lines[1].starts_with("deleted\t"), "{stdout}");
+    assert_eq!(delete_fields(&stdout)[0][2], "feat", "{stdout}");
     assert_eq!(current_branch(d), "main");
     assert!(git(d, &["branch", "--list", "feat"]).is_empty());
 }
@@ -1446,4 +1514,16 @@ fn switch_shows_in_group() {
         lines[2].starts_with("  deleted  feat  squashed  was "),
         "{stdout}"
     );
+}
+
+#[test]
+fn says_that_a_branch_has_no_commits_of_its_own() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["branch", "wip"]);
+    let (listed, _) = for_person(d, &[]);
+    assert!(listed.contains("no commits of its own"), "{listed}");
+    let (deleted, _) = for_person(d, &["--delete"]);
+    assert!(deleted.contains("no commits of its own"), "{deleted}");
+    assert!(git(d, &["branch", "--list", "wip"]).is_empty());
 }

@@ -107,6 +107,9 @@ struct Found {
     branch: String,
     how: How,
     time: i64,
+    /// True if the tip of the branch is the tip of the base that it was
+    /// compared with: the branch has no commits of its own.
+    empty: bool,
 }
 
 struct Deleted {
@@ -233,16 +236,19 @@ fn main() -> ExitCode {
         (false, false) => print_tsv(&mut out, &results, now),
         (false, true) => results.iter().try_for_each(|(path, r)| {
             if let Some(to) = &r.switched {
-                writeln!(out, "Switched to {to} in {}", path.display())?;
+                writeln!(out, "switched\t{}\t{to}", path.display())?;
             }
             r.deleted.iter().try_for_each(|d| {
+                // The fields: event, repository, branch, result, the commit to
+                // restore the branch, and a note if the branch had no commits.
                 writeln!(
                     out,
-                    "Deleted {} in {} ({}, was {})",
-                    d.found.branch,
+                    "deleted\t{}\t{}\t{}\t{}\t{}",
                     path.display(),
+                    d.found.branch,
                     d.found.how.as_str(),
-                    d.tip
+                    d.tip,
+                    if d.found.empty { "no-commits" } else { "" }
                 )
             })
         }),
@@ -420,6 +426,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 
     let mut detector = Detector::new(repo.clone());
     let mut classified = Vec::with_capacity(candidates.len());
+    let mut empty = Vec::with_capacity(candidates.len());
     // The tips of rebased and squashed branches, each with the base that
     // contains it. A merged branch is not necessary here: a branch below it
     // is also merged.
@@ -428,6 +435,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     let mut uppers = [Vec::new(), Vec::new()];
     for c in &candidates {
         let mut how = None;
+        let mut same_tip = false;
         let bases = if c.remote {
             &remote_bases
         } else {
@@ -436,6 +444,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         for base in bases {
             how = detector.classify(c.tip, base.oid)?;
             if how.is_some() {
+                same_tip = c.tip == base.oid;
                 if how != Some(How::Merged) {
                     uppers[usize::from(c.remote)].push((c.tip, base.oid));
                 }
@@ -443,6 +452,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             }
         }
         classified.push(how);
+        empty.push(same_tip);
     }
     // A branch below a stale branch in a stack is also stale.
     for (c, how) in candidates.iter().zip(classified.iter_mut()) {
@@ -485,7 +495,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     }
 
     let mut to_delete_on_remote = Vec::new();
-    for (c, how) in candidates.into_iter().zip(classified) {
+    for ((c, how), empty) in candidates.into_iter().zip(classified).zip(empty) {
         let Some(how) = how else { continue };
         // From here on, a failure must not hide what is already deleted: the
         // restore commit of each deleted branch is in the result.
@@ -510,6 +520,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             time,
             branch: c.name.clone(),
             how,
+            empty,
         };
         if !cli.delete {
             result.found.push(found);
