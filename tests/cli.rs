@@ -490,6 +490,141 @@ fn squashed_on_remote() -> (TempDir, TempDir) {
     (upstream, clone)
 }
 
+/// The local branch names of a repository.
+fn branches(dir: &Path) -> Vec<String> {
+    git(dir, &["branch", "--format=%(refname:short)"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `develop` and `release/1` point at the commit of `main`, so each is
+/// merged. HEAD is on `main`.
+fn merged_long_lived_branches(dir: &Path) {
+    git(dir, &["branch", "develop"]);
+    git(dir, &["branch", "-q", "release/1"]);
+}
+
+#[test]
+fn keeps_develop_by_default() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_long_lived_branches(d);
+    assert_eq!(found(d), vec![pair("release/1", "merged")]);
+    let out = trim(d, &["--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["develop", "main"]);
+}
+
+#[test]
+fn keeps_default_names_when_the_base_is_another_branch() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "develop"]);
+    commit(d, "d.txt", "d\n", "develop work");
+    git(d, &["branch", "master"]);
+    git(d, &["branch", "trunk", "main"]);
+    // main, master and trunk are all behind develop, so they are merged.
+    let out = trim(d, &["--base", "develop", "--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["develop", "main", "master", "trunk"]);
+}
+
+#[test]
+fn keeps_default_branch_with_another_name_when_the_base_is_another_branch() {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["branch", "-m", "main", "stable"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    git(cl, &["checkout", "-q", "-b", "work"]);
+    commit(cl, "w.txt", "w\n", "work");
+    let out = trim(cl, &["--base", "work", "--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(cl), vec!["stable", "work"]);
+}
+
+#[test]
+fn unprotect_deletes_a_default_name() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_long_lived_branches(d);
+    let out = trim(d, &["--delete", "--unprotect", "develop"]);
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["main"]);
+}
+
+#[test]
+fn unprotect_deletes_the_default_branch_of_the_remote() {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["branch", "-m", "main", "stable"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    git(cl, &["checkout", "-q", "-b", "work"]);
+    commit(cl, "w.txt", "w\n", "work");
+    let out = trim(cl, &["--base", "work", "--delete", "--unprotect", "stable"]);
+    assert!(out.status.success());
+    assert_eq!(branches(cl), vec!["work"]);
+}
+
+#[test]
+fn protect_keeps_branches_that_match_a_glob() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_long_lived_branches(d);
+    git(d, &["branch", "hotfix-2"]);
+    git(d, &["branch", "hotfix-22"]);
+    let out = trim(d, &["--delete", "--protect", "release/*,hotfix-?"]);
+    assert!(out.status.success());
+    assert_eq!(
+        branches(d),
+        vec!["develop", "hotfix-2", "main", "release/1"]
+    );
+}
+
+#[test]
+fn protect_wins_over_unprotect() {
+    let repo = new_repo();
+    let d = repo.path();
+    merged_long_lived_branches(d);
+    let out = trim(
+        d,
+        &["--delete", "--protect", "develop", "--unprotect", "develop"],
+    );
+    assert!(out.status.success());
+    assert_eq!(branches(d), vec!["develop", "main"]);
+}
+
+#[test]
+fn keeps_develop_on_the_remote_by_default() {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["branch", "develop"]);
+    git(up, &["branch", "old-work"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    let out = trim(cl, &["--remotes", "--delete"]);
+    assert!(out.status.success());
+    assert_eq!(branches(up), vec!["develop", "main"]);
+}
+
+#[test]
+fn unprotect_deletes_develop_on_the_remote() {
+    let upstream = new_repo();
+    let up = upstream.path();
+    git(up, &["branch", "develop"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    let out = trim(cl, &["--remotes", "--delete", "--unprotect", "develop"]);
+    assert!(out.status.success());
+    assert_eq!(branches(up), vec!["main"]);
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

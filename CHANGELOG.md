@@ -8,6 +8,11 @@ All important changes to trim are in this file. The format is from [Keep a Chang
 
 - The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, trim did not find the lower branches of a stack when only the top branch was squash-merged.
 - A hint on stderr when trim checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
+- `--protect` adds branch names that trim never deletes (with `*` and `?`). `--unprotect` allows trim to delete a name that it protects without this option.
+
+### Changed
+
+- trim never deletes the default branch, `main`, `master`, `trunk` and `develop`, and does not show them. Before, `--base develop --delete` deleted `main`, and `--delete` deleted `develop` after a release, also on the remote with `--remotes`.
 
 ### Fixed
 

@@ -63,6 +63,8 @@ trim reads only the local refs. Use `--fetch`, or run `git fetch` before trim, t
 | `-f`, `--fetch` | Run `git fetch origin` in each repository before the check. See [Fetch first](#fetch-first). |
 | `-r`, `--remotes` | Also check the branches of the remote `origin`. With `--delete`, delete them on the remote. |
 | `-b`, `--base <BRANCH>` | Compare with this branch, not with the default branch. |
+| `--protect <NAMES>` | Never delete the branches that match these names. See [Protected branches](#protected-branches). |
+| `--unprotect <NAMES>` | Allow trim to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
 | `--depth <N>` | Search for repositories to this number of directory levels. The default is 2. |
 | `--color <WHEN>` | `auto`, `always` or `never`. The default is `auto`. |
 
@@ -71,6 +73,14 @@ trim reads only the local refs. Use `--fetch`, or run `git fetch` before trim, t
 trim uses the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, trim uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
 
 A branch is stale if the local default branch contains its changes. It is also stale if `origin/<default>` contains them. After a merge on the forge, the local default branch is frequently behind the remote.
+
+### Protected branches
+
+trim never deletes, and does not show, these branches: the default branch, and the branches `main`, `master`, `trunk` and `develop`. This is also true for the same branch on the remote with `--remotes`. A branch that is merged into another branch often is a long-lived branch, for example `develop` after a release, or `main` when you compare with `--base develop`. The branch of `--base` is never shown.
+
+`--protect` adds names. A name can have `*` for any characters (also `/`) and `?` for one character. Separate names with a comma: `--protect 'release/*,hotfix-?'`.
+
+`--unprotect` takes names out of the list above, if you do want trim to delete them: `--unprotect develop`. A name from `--protect` stays protected, also if `--unprotect` has it.
 
 ### Output
 

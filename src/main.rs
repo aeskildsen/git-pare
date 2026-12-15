@@ -3,12 +3,14 @@
 
 mod detect;
 mod output;
+mod protect;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use detect::{Detector, How};
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
+use protect::Protection;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
@@ -73,6 +75,19 @@ struct Cli {
     /// Compare with this branch, not with the default branch.
     #[arg(short, long, value_name = "BRANCH")]
     base: Option<String>,
+
+    /// Never delete the branches that match these names. A name can have `*`
+    /// (any characters) and `?` (one character); separate names with a
+    /// comma. trim already protects the default branch and the branches
+    /// main, master, trunk and develop.
+    #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+    protect: Vec<String>,
+
+    /// Allow trim to delete the branches that match these names, although
+    /// trim protects them without this option. A name from --protect stays
+    /// protected.
+    #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+    unprotect: Vec<String>,
 
     /// How many directory levels below each PATH to search for repositories.
     #[arg(long, default_value_t = 2)]
@@ -328,6 +343,16 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     let mut checked_out = checked_out_branches(&repo)?;
     let head = head_branch(&repo)?;
     candidates.retain(|c| !skip.contains(&c.name));
+    // The default branch is protected also when `--base` names another one.
+    let protection = Protection::new(
+        &cli.protect,
+        &cli.unprotect,
+        default_branch(&repo).ok().flatten(),
+    );
+    candidates.retain(|c| {
+        let name = if c.remote { c.remote_name() } else { &c.name };
+        !protection.protects(name)
+    });
 
     let mut detector = Detector::new(repo.clone());
     let mut classified = Vec::with_capacity(candidates.len());
