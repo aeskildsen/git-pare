@@ -23,7 +23,7 @@
 //!
 //! This module uses gitoxide. gitoxide has no `git patch-id`, so the module
 //! calculates its own id (see [`Detector::diff_patch_id`]). The ids do not
-//! agree with git, but they agree with each other, and trim only compares
+//! agree with git, but they agree with each other, and git-pare only compares
 //! them with each other.
 
 use anyhow::Result;
@@ -510,7 +510,7 @@ impl Blob {
 }
 
 /// Two 64-bit hashers with different start states, together a 128-bit hash.
-/// The standard hasher is not stable between Rust versions, but trim only
+/// The standard hasher is not stable between Rust versions, but git-pare only
 /// compares ids from the same run.
 struct PatchHasher(DefaultHasher, DefaultHasher);
 

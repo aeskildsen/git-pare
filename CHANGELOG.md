@@ -1,26 +1,28 @@
 # Changelog
 
-All important changes to trim are in this file. The format is from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). trim uses [Semantic Versioning](https://semver.org/). Before version 1.0, a change to the minor version (0.1 to 0.2) can change the options or the results. A change to the patch version (0.1.0 to 0.1.1) only fixes problems.
+All important changes to git-pare are in this file. The first releases had the name trim. The format is from [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). git-pare uses [Semantic Versioning](https://semver.org/). Before version 1.0, a change to the minor version (0.1 to 0.2) can change the options or the results. A change to the patch version (0.1.0 to 0.1.1) only fixes problems.
 
 ## [Unreleased]
 
 ### Added
 
-- The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, trim did not find the lower branches of a stack when only the top branch was squash-merged.
-- A hint on stderr when trim checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
-- `--protect` adds branch names that trim never deletes (with `*` and `?`). `--unprotect` allows trim to delete a name that it protects without this option.
+- The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, git-pare did not find the lower branches of a stack when only the top branch was squash-merged.
+- A hint on stderr when git-pare checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
+- `--man` writes the manual page, so that `git pare --help` works. The Nix package installs the page.
+- `--protect` adds branch names that git-pare never deletes (with `*` and `?`). `--unprotect` allows git-pare to delete a name that it protects without this option.
 
 ### Changed
 
-- trim never deletes the default branch, `main`, `master`, `trunk` and `develop`, and does not show them. Before, `--base develop --delete` deleted `main`, and `--delete` deleted `develop` after a release, also on the remote with `--remotes`.
+- The program has a new name: `git-pare`. Git runs it as the subcommand `git pare`. The earlier name `trim` is taken on crates.io by another project. The environment variable of `bench/run.sh` is now `PARE`.
+- git-pare never deletes the default branch, `main`, `master`, `trunk` and `develop`, and does not show them. Before, `--base develop --delete` deleted `main`, and `--delete` deleted `develop` after a release, also on the remote with `--remotes`.
 
 ### Fixed
 
-- trim deleted a branch while a rebase or a bisect worked on it, because HEAD is a commit then. trim now keeps such a branch, also in a linked worktree.
+- git-pare deleted a branch while a rebase or a bisect worked on it, because HEAD is a commit then. git-pare now keeps such a branch, also in a linked worktree.
 - In a partial clone, the error said only that an object was missing. It now says that the repository is a partial clone.
-- A change of the indentation was equal to a change of the same line with different whitespace. trim now compares the exact lines, so it does not show a branch whose indentation differs from the default branch.
+- A change of the indentation was equal to a change of the same line with different whitespace. git-pare now compares the exact lines, so it does not show a branch whose indentation differs from the default branch.
 - A change of the executable bit was equal to a change of the executable bit in the other direction. The file mode is now part of the patch-id.
-- A lower branch of a stack was shown when a later commit of the upper branch replaced or edited its lines in the same file. trim now compares the lines, not only the file names.
+- A lower branch of a stack was shown when a later commit of the upper branch replaced or edited its lines in the same file. git-pare now compares the lines, not only the file names.
 
 ## [0.3.0] - 2026-12-11
 

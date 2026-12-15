@@ -1,4 +1,4 @@
-//! trim: list local git branches whose change is already on the default
+//! git-pare: list local git branches whose change is already on the default
 //! branch, also after a rebase or squash merge. With `--delete`, remove them.
 
 mod detect;
@@ -6,7 +6,7 @@ mod output;
 mod protect;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, Parser, ValueEnum};
 use detect::{Detector, How};
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
@@ -18,10 +18,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The only remote that trim reads and changes.
+/// The only remote that git-pare reads and changes.
 const REMOTE: &str = "origin";
 
-/// Above this number of walked commits, trim tells the user to write a
+/// Above this number of walked commits, git-pare tells the user to write a
 /// commit-graph if the repository has none. Below it, the check is fast
 /// without a commit-graph.
 const GRAPH_HINT_COMMITS: usize = 5000;
@@ -40,7 +40,7 @@ enum ColorWhen {
 /// also by rebase or squash merge.
 ///
 /// Each PATH is a repository, or a directory to search for repositories.
-/// trim reads only local refs; use --fetch, or run `git fetch` first, to
+/// git-pare reads only local refs; use --fetch, or run `git fetch` first, to
 /// compare with the newest remote state.
 #[derive(Parser)]
 #[command(version)]
@@ -49,19 +49,19 @@ struct Cli {
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
 
-    /// Delete the branches that trim finds. A branch that is checked out
+    /// Delete the branches that git-pare finds. A branch that is checked out
     /// stays.
     #[arg(short, long)]
     delete: bool,
 
     /// With --delete: if the branch of the worktree at PATH is stale, switch
-    /// it to the base branch first, then delete the stale branch. trim does
+    /// it to the base branch first, then delete the stale branch. git-pare does
     /// not switch a worktree with changes that are not committed.
     #[arg(short, long, requires = "delete")]
     switch: bool,
 
     /// Fetch from the remote origin before the check, so that a merge on the
-    /// forge is visible although the local default branch is behind. trim
+    /// forge is visible although the local default branch is behind. git-pare
     /// changes only the remote-tracking refs, not the local branches.
     #[arg(short, long)]
     fetch: bool,
@@ -78,13 +78,13 @@ struct Cli {
 
     /// Never delete the branches that match these names. A name can have `*`
     /// (any characters) and `?` (one character); separate names with a
-    /// comma. trim already protects the default branch and the branches
+    /// comma. git-pare already protects the default branch and the branches
     /// main, master, trunk and develop.
     #[arg(long, value_name = "NAMES", value_delimiter = ',')]
     protect: Vec<String>,
 
-    /// Allow trim to delete the branches that match these names, although
-    /// trim protects them without this option. A name from --protect stays
+    /// Allow git-pare to delete the branches that match these names, although
+    /// git-pare protects them without this option. A name from --protect stays
     /// protected.
     #[arg(long, value_name = "NAMES", value_delimiter = ',')]
     unprotect: Vec<String>,
@@ -96,6 +96,11 @@ struct Cli {
     /// When to colour the output.
     #[arg(long, alias = "colour", value_name = "WHEN", default_value = "auto")]
     color: ColorWhen,
+
+    /// Write the manual page in roff format to stdout, and do nothing else.
+    /// `git pare --help` opens this page if man finds it.
+    #[arg(long)]
+    man: bool,
 }
 
 struct Found {
@@ -137,10 +142,20 @@ struct RepoResult {
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
+    if cli.man {
+        return match clap_mangen::Man::new(Cli::command()).render(&mut std::io::stdout()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("git-pare: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let mut repos = Vec::new();
     for path in &cli.paths {
         if !path.is_dir() {
-            eprintln!("trim: {}: not a directory", path.display());
+            eprintln!("git-pare: {}: not a directory", path.display());
             return ExitCode::from(2);
         }
         find_repos(path, cli.depth, &mut repos);
@@ -151,7 +166,10 @@ fn main() -> ExitCode {
         .map(|path| {
             let name = path.display().to_string();
             let result = scan(path, &name, &cli).unwrap_or_else(|e| RepoResult {
-                errors: vec![format!("trim: {name}: {e:#}{}", partial_clone_note(path))],
+                errors: vec![format!(
+                    "git-pare: {name}: {e:#}{}",
+                    partial_clone_note(path)
+                )],
                 failed: true,
                 ..Default::default()
             });
@@ -186,7 +204,7 @@ fn main() -> ExitCode {
                     .as_ref()
                     .map_or_else(String::new, |w| format!("; not switched: {w}"));
                 eprintln!(
-                    "trim: {}: {} is {}, but it is checked out; not deleted{why}",
+                    "git-pare: {}: {} is {}, but it is checked out; not deleted{why}",
                     path.display(),
                     k.found.branch,
                     k.found.how.as_str()
@@ -220,11 +238,11 @@ fn main() -> ExitCode {
             })
         }),
     };
-    // A closed pipe (for example `trim | head`) is not an error.
+    // A closed pipe (for example `git-pare | head`) is not an error.
     if let Err(e) = written
         && e.kind() != std::io::ErrorKind::BrokenPipe
     {
-        eprintln!("trim: {e}");
+        eprintln!("git-pare: {e}");
         failed = true;
     }
 
@@ -289,7 +307,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             Err(why) => {
                 result
                     .errors
-                    .push(format!("trim: {name}: cannot fetch {REMOTE}: {why}"));
+                    .push(format!("git-pare: {name}: cannot fetch {REMOTE}: {why}"));
                 result.failed = true;
             }
         }
@@ -306,7 +324,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         }
         let reference = reference?;
         // A symbolic ref such as origin/HEAD has no object id. A name that is
-        // not UTF-8 cannot go into the output, so trim does not check it.
+        // not UTF-8 cannot go into the output, so git-pare does not check it.
         let Some(tip) = reference.try_id() else {
             continue;
         };
@@ -388,8 +406,8 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 
     if detector.walked() > GRAPH_HINT_COMMITS && !has_commit_graph(&repo) {
         result.hints.push(format!(
-            "trim: {name}: checked {} commits without a commit-graph. \
-             `git commit-graph write --reachable` makes trim faster.",
+            "git-pare: {name}: checked {} commits without a commit-graph. \
+             `git commit-graph write --reachable` makes git-pare faster.",
             detector.walked()
         ));
     }
@@ -430,7 +448,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             let why = if here { switch_refused.clone() } else { None };
             result.kept.push(Kept { found, why, here });
         } else {
-            // The delete fails if the branch moved after trim read it.
+            // The delete fails if the branch moved after git-pare read it.
             repo.find_reference(format!("refs/heads/{}", c.name).as_str())?
                 .delete()
                 .with_context(|| format!("cannot delete {}", c.name))?;
@@ -456,13 +474,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
                 }),
                 Some(Err(why)) => {
                     result.errors.push(format!(
-                        "trim: {name}: {REMOTE}/{branch} not deleted: {why}"
+                        "git-pare: {name}: {REMOTE}/{branch} not deleted: {why}"
                     ));
                     result.failed = true;
                 }
                 None => {
                     result.errors.push(format!(
-                        "trim: {name}: {REMOTE}/{branch}: no result from git push"
+                        "git-pare: {name}: {REMOTE}/{branch}: no result from git push"
                     ));
                     result.failed = true;
                 }
@@ -473,7 +491,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 }
 
 /// An explanation for an error in a partial clone: such a repository does not
-/// have all file contents, and trim reads them. trim does not delete anything
+/// have all file contents, and git-pare reads them. git-pare does not delete anything
 /// in a repository where the check failed.
 fn partial_clone_note(path: &Path) -> &'static str {
     let partial = gix::open(path).is_ok_and(|repo| {
@@ -482,13 +500,13 @@ fn partial_clone_note(path: &Path) -> &'static str {
             .unwrap_or(false)
     });
     if partial {
-        " (this repository is a partial clone: trim cannot read file contents that git did not download)"
+        " (this repository is a partial clone: git-pare cannot read file contents that git did not download)"
     } else {
         ""
     }
 }
 
-/// True unless the commit-graph file is not there. If trim cannot read the
+/// True unless the commit-graph file is not there. If git-pare cannot read the
 /// file for a different reason, a new file does not help, so no hint.
 fn has_commit_graph(repo: &gix::Repository) -> bool {
     match repo.commit_graph() {
@@ -504,7 +522,7 @@ fn short_id(id: ObjectId) -> String {
 /// Fetches from the remote with `git fetch`, so that the SSH and credential
 /// configuration of the user apply. The fetch updates the remote-tracking refs
 /// only. It does not prune them and it does not ask for a password, because
-/// trim fetches many repositories in parallel.
+/// git-pare fetches many repositories in parallel.
 fn fetch(path: &Path) -> std::result::Result<(), String> {
     let out = Command::new("git")
         .arg("-C")
@@ -526,7 +544,7 @@ fn fetch(path: &Path) -> std::result::Result<(), String> {
 ///
 /// Each deletion has a lease on the tip from the last fetch. If the branch
 /// on the remote has a different tip, the remote keeps it, because it can
-/// hold commits that trim did not check.
+/// hold commits that git-pare did not check.
 ///
 /// Returns the result for each branch name.
 fn delete_on_remote(
@@ -685,9 +703,9 @@ fn head_branch(repo: &gix::Repository) -> Result<Option<String>> {
 }
 
 /// Switches the worktree at `path` to the branch `to`. Returns the branch,
-/// or the reason why trim did not switch.
+/// or the reason why git-pare did not switch.
 ///
-/// trim does not switch if a change is not committed, because `git switch`
+/// git-pare does not switch if a change is not committed, because `git switch`
 /// moves such a change to the new branch without a message. Untracked files
 /// do not stop the switch: `git switch` stops by itself if the switch would
 /// overwrite one. The git CLI does the switch, so the checks and the hooks

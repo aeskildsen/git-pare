@@ -1,9 +1,9 @@
 {
   # Tailor created the first version of the nix/ fragments, but this flake does
-  # not use them (loader.nix, hooks.nix): trim has no Tailor language enabled,
+  # not use them (loader.nix, hooks.nix): git-pare has no Tailor language enabled,
   # and the GPU driver hook has no use here. Tailor writes nix/ again on each
   # `tailor alter`, so .gitignore ignores it.
-  description = "trim: find local git branches that are already merged, also by rebase or squash";
+  description = "git-pare: find local git branches that are already merged, also by rebase or squash";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -28,12 +28,17 @@
       packages = forAll (
         _system: pkgs: {
           default = pkgs.rustPlatform.buildRustPackage {
-            pname = "trim";
+            pname = "git-pare";
             version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
             src = self;
             cargoLock.lockFile = ./Cargo.lock;
             # The integration tests make scratch repositories with the git CLI.
             nativeCheckInputs = [ pkgs.git ];
+            # `git pare --help` opens the manual page of git-pare.
+            postInstall = ''
+              mkdir -p $out/share/man/man1
+              $out/bin/git-pare --man > $out/share/man/man1/git-pare.1
+            '';
           };
         }
       );

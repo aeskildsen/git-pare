@@ -1,15 +1,15 @@
-# trim
+# git-pare
 
 > Note: Alpha-stage software
 
-trim finds local git branches whose changes are already on the default branch. It finds a branch after a merge, a rebase, or a squash merge, and the lower branches of a stack after a squash merge of the top branch. With `--delete`, it deletes these branches.
+git-pare finds local git branches whose changes are already on the default branch. It finds a branch after a merge, a rebase, or a squash merge, and the lower branches of a stack after a squash merge of the top branch. With `--delete`, it deletes these branches.
 
-`git branch --merged` finds only true merges. When a forge squash-merges a pull request, the branch stays in its list. trim finds that remote branch too.
+`git branch --merged` finds only true merges. When a forge squash-merges a pull request, the branch stays in its list. git-pare finds that remote branch too.
 
-Note that trim does *not* check whether changes made in the branches it finds survive unchanged in later commits.
+Note that git-pare does *not* check whether changes made in the branches it finds survive unchanged in later commits.
 
 ```console
-$ trim ~/src
+$ git pare ~/src
 engine  ~/src/engine
   fix-release  rebased   9 days ago
 
@@ -21,7 +21,7 @@ site  ~/src/site
 
 3 stale branches in 3 of 8 repositories. Run with --delete to remove them.
 
-$ trim --delete ~/src/site
+$ git pare --delete ~/src/site
 site  ~/src/site
   deleted  redesign  squashed  was 3f9c2a1b7e
 
@@ -30,7 +30,7 @@ Deleted 1 branch.
 
 ## Install
 
-trim is pure Rust. You need only a Rust toolchain, version 1.95 or later.
+git-pare is pure Rust. You need only a Rust toolchain, version 1.95 or later.
 
 ```sh
 cargo install --locked --git https://github.com/aeskildsen/trim
@@ -42,117 +42,119 @@ With Nix, use this command:
 nix profile install github:aeskildsen/trim
 ```
 
-Raise an issue if you would like prebuilt binaries for trim.
+Raise an issue if you would like prebuilt binaries for git-pare.
 
-`trim --version` shows the installed version. [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
+`git pare --version` shows the installed version.
+
+`git pare --help` opens a manual page, and git needs the page for this. The Nix package installs it. After `cargo install`, install the page by hand: `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, `git pare -h` shows the help text, and `git-pare --help` always works. [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
 
 ## Use
 
 ```
-trim [OPTIONS] [PATHS]...
+git pare [OPTIONS] [PATHS]...
 ```
 
-Each path is a repository or a directory. trim searches a directory for repositories, to a depth of 2 levels. The default path is the current directory.
+Each path is a repository or a directory. git-pare searches a directory for repositories, to a depth of 2 levels. The default path is the current directory.
 
-trim reads only the local refs. Use `--fetch`, or run `git fetch` before trim, to get the latest state of the remote.
+git-pare reads only the local refs. Use `--fetch`, or run `git fetch` before git-pare, to get the latest state of the remote.
 
 | Option | Function |
 |---|---|
-| `-d`, `--delete` | Delete the branches that trim finds. trim does not delete a branch that is checked out in a worktree. |
+| `-d`, `--delete` | Delete the branches that git-pare finds. git-pare does not delete a branch that is checked out in a worktree. |
 | `-s`, `--switch` | With `--delete`: if the branch of the worktree at the path is stale, switch to the base branch first, then delete the stale branch. See [Switch away from a stale branch](#switch-away-from-a-stale-branch). |
 | `-f`, `--fetch` | Run `git fetch origin` in each repository before the check. See [Fetch first](#fetch-first). |
 | `-r`, `--remotes` | Also check the branches of the remote `origin`. With `--delete`, delete them on the remote. |
 | `-b`, `--base <BRANCH>` | Compare with this branch, not with the default branch. |
 | `--protect <NAMES>` | Never delete the branches that match these names. See [Protected branches](#protected-branches). |
-| `--unprotect <NAMES>` | Allow trim to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
+| `--unprotect <NAMES>` | Allow git-pare to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
 | `--depth <N>` | Search for repositories to this number of directory levels. The default is 2. |
 | `--color <WHEN>` | `auto`, `always` or `never`. The default is `auto`. |
 
 ### The default branch
 
-trim uses the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, trim uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
+git-pare uses the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
 
 A branch is stale if the local default branch contains its changes. It is also stale if `origin/<default>` contains them. After a merge on the forge, the local default branch is frequently behind the remote.
 
 ### Protected branches
 
-trim never deletes, and does not show, these branches: the default branch, and the branches `main`, `master`, `trunk` and `develop`. This is also true for the same branch on the remote with `--remotes`. A branch that is merged into another branch often is a long-lived branch, for example `develop` after a release, or `main` when you compare with `--base develop`. The branch of `--base` is never shown.
+git-pare never deletes, and does not show, these branches: the default branch, and the branches `main`, `master`, `trunk` and `develop`. This is also true for the same branch on the remote with `--remotes`. A branch that is merged into another branch often is a long-lived branch, for example `develop` after a release, or `main` when you compare with `--base develop`. The branch of `--base` is never shown.
 
 `--protect` adds names. A name can have `*` for any characters (also `/`) and `?` for one character. Separate names with a comma: `--protect 'release/*,hotfix-?'`.
 
-`--unprotect` takes names out of the list above, if you do want trim to delete them: `--unprotect develop`. A name from `--protect` stays protected, also if `--unprotect` has it.
+`--unprotect` takes names out of the list above, if you do want git-pare to delete them: `--unprotect develop`. A name from `--protect` stays protected, also if `--unprotect` has it.
 
-trim also keeps a branch that a rebase or a bisect works on, in the repository or in a linked worktree, as it keeps a checked-out branch. During a rebase, HEAD is a commit and not the branch.
+git-pare also keeps a branch that a rebase or a bisect works on, in the repository or in a linked worktree, as it keeps a checked-out branch. During a rebase, HEAD is a commit and not the branch.
 
 ### Shallow and partial clones
 
-In a shallow clone, the history is cut, so trim cannot show that a branch is merged and it does not show the branch. In a partial clone (`git clone --filter=...`), trim stops with an error for the repository and deletes nothing, because it needs file contents that git did not download. `git fetch --refetch` or a full clone solves this.
+In a shallow clone, the history is cut, so git-pare cannot show that a branch is merged and it does not show the branch. In a partial clone (`git clone --filter=...`), git-pare stops with an error for the repository and deletes nothing, because it needs file contents that git did not download. `git fetch --refetch` or a full clone solves this.
 
 ### Output
 
-On a terminal, trim shows the branches in groups by repository. Each group has a heading with the name and the path of the repository. A line at the end gives the totals. With `--delete`, a group also shows each checked-out branch that trim did not delete. If `--switch` can delete such a branch, the line at the end tells you.
+On a terminal, git-pare shows the branches in groups by repository. Each group has a heading with the name and the path of the repository. A line at the end gives the totals. With `--delete`, a group also shows each checked-out branch that git-pare did not delete. If `--switch` can delete such a branch, the line at the end tells you.
 
-In a pipe, trim writes one branch on each line, with a tab between the fields. The fields are the repository, the branch, the result and the age of the last commit. With `--delete`, trim writes one line for each deleted branch, a line for each switch made by `--switch`, and a message on stderr for each checked-out branch that it did not delete. Use the pipe format in scripts.
+In a pipe, git-pare writes one branch on each line, with a tab between the fields. The fields are the repository, the branch, the result and the age of the last commit. With `--delete`, git-pare writes one line for each deleted branch, a line for each switch made by `--switch`, and a message on stderr for each checked-out branch that it did not delete. Use the pipe format in scripts.
 
-On a terminal, trim uses colour. `--color never` or the `NO_COLOR` environment variable turns the colour off. `--color always` uses colour and the terminal layout also in a pipe, for example `trim --color always | less -R`.
+On a terminal, git-pare uses colour. `--color never` or the `NO_COLOR` environment variable turns the colour off. `--color always` uses colour and the terminal layout also in a pipe, for example `git pare --color always | less -R`.
 
 Errors go to stderr. The exit status is 0 if all checks and deletions are successful. It is 1 if an error occurs, and 2 if a path is not a directory.
 
 ### Fetch first
 
-A pull request can merge on the forge while a feature branch is still checked out and the local default branch is behind. trim then cannot see the merge until `origin/<default>` has the new commits. With `--fetch`, trim runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and trim needs the `git` command.
+A pull request can merge on the forge while a feature branch is still checked out and the local default branch is behind. git-pare then cannot see the merge until `origin/<default>` has the new commits. With `--fetch`, git-pare runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and git-pare needs the `git` command.
 
-The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. trim skips a repository that has no remote `origin`. If a fetch fails (for example, no network), trim shows the error, checks with the refs from the last fetch, and exits with status 1. trim does not ask for a password.
+The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. git-pare skips a repository that has no remote `origin`. If a fetch fails (for example, no network), git-pare shows the error, checks with the refs from the last fetch, and exits with status 1. git-pare does not ask for a password.
 
-`--fetch --delete --switch` handles the case in one command: trim fetches, sees that the checked-out branch is merged, switches to the local default branch and deletes the branch. The local default branch stays behind `origin/<default>`. Run `git pull` after this.
+`--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local default branch and deletes the branch. The local default branch stays behind `origin/<default>`. Run `git pull` after this.
 
 ### Delete on the remote
 
-`--remotes --delete` deletes the branches on the remote with `git push`. Your SSH and credential configuration apply. For this function and for `--switch`, trim needs the `git` command.
+`--remotes --delete` deletes the branches on the remote with `git push`. Your SSH and credential configuration apply. For this function and for `--switch`, git-pare needs the `git` command.
 
-Each deletion has a lease on the commit that trim checked. If a person pushed to the branch after your last fetch, the remote does not delete the branch. trim then shows an error.
+Each deletion has a lease on the commit that git-pare checked. If a person pushed to the branch after your last fetch, the remote does not delete the branch. git-pare then shows an error.
 
 ### Switch away from a stale branch
 
-Without `--switch`, trim does not delete a stale branch that is checked out. With `--delete --switch`, trim does `git switch` to the base branch in the worktree at the path, and then deletes the stale branch. The base branch is the local default branch, or the branch of `--base`. trim does not pull the base branch.
+Without `--switch`, git-pare does not delete a stale branch that is checked out. With `--delete --switch`, git-pare does `git switch` to the base branch in the worktree at the path, and then deletes the stale branch. The base branch is the local default branch, or the branch of `--base`. git-pare does not pull the base branch.
 
-trim does not switch, and keeps the branch, in these conditions:
+git-pare does not switch, and keeps the branch, in these conditions:
 
 - The worktree has changes that are not committed, staged or not staged. `git switch` would move them to the base branch. Untracked files do not stop the switch, because `git switch` stops by itself if a file would be overwritten.
 - A merge, rebase, cherry-pick, revert, bisect or `git am` is in progress.
 - The base branch is not a local branch.
 - `git switch` fails, for example because the base branch is checked out in a different worktree.
 
-The output tells the reason. trim does not switch a linked worktree of the repository at the path. A stale branch that is checked out in a linked worktree stays.
+The output tells the reason. git-pare does not switch a linked worktree of the repository at the path. A stale branch that is checked out in a linked worktree stays.
 
 ### Restore a branch
 
-For each deleted branch, trim shows the last commit. To restore the branch, use this command:
+For each deleted branch, git-pare shows the last commit. To restore the branch, use this command:
 
 ```sh
 git branch <name> <commit>
 ```
 
-## How trim finds a stale branch
+## How git-pare finds a stale branch
 
-trim does four checks, in this sequence:
+git-pare does four checks, in this sequence:
 
 1. **merged**: The default branch contains the last commit of the branch. A new branch without commits also gets this result.
 2. **rebased**: Each commit on the branch has a commit with the same patch-id on the default branch. A rebase merge or a cherry-pick gives this result.
 3. **squashed**: The full change of the branch has the same patch-id as one commit on the default branch. A squash merge gives this result.
-4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. trim also makes sure that the upper branch still has the change of the lower branch: no later commit of the upper branch touches a line that the lower branch added or the place where it removed lines. If a file is not a regular text file, it must be the same in both branches. If trim is not sure, it does not show the lower branch.
+4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. git-pare also makes sure that the upper branch still has the change of the lower branch: no later commit of the upper branch touches a line that the lower branch added or the place where it removed lines. If a file is not a regular text file, it must be the same in both branches. If git-pare is not sure, it does not show the lower branch.
 
-A patch-id is a hash of a change. It includes the file mode and the exact lines, also whitespace, because the indentation has a meaning in some files. It does not include line numbers. Thus, a change keeps its patch-id when it moves to a different parent commit. trim calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
+A patch-id is a hash of a change. It includes the file mode and the exact lines, also whitespace, because the indentation has a meaning in some files. It does not include line numbers. Thus, a change keeps its patch-id when it moves to a different parent commit. git-pare calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
 
-trim can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. trim does not show a branch that has a change that is not on the default branch.
+git-pare can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. git-pare does not show a branch that has a change that is not on the default branch.
 
 ## Speed
 
-trim uses gitoxide (`gix`). It checks the repositories in parallel.
+git-pare uses gitoxide (`gix`). It checks the repositories in parallel.
 
 The time for a repository increases with the number of commits on the default branch since the oldest branch started. A repository with new branches takes some milliseconds.
 
-A commit-graph makes trim faster. git writes a commit-graph during maintenance. In Home Assistant core (126,000 commits), a test branch 10,000 commits old takes approximately 3.5 s with a commit-graph. Without a commit-graph, it takes approximately 21 s.
+A commit-graph makes git-pare faster. git writes a commit-graph during maintenance. In Home Assistant core (126,000 commits), a test branch 10,000 commits old takes approximately 3.5 s with a commit-graph. Without a commit-graph, it takes approximately 21 s.
 
 A new clone has no commit-graph, and git writes one only during maintenance, which can take a long time to start in a small or new clone. To write one now, use this command:
 
@@ -160,7 +162,7 @@ A new clone has no commit-graph, and git writes one only during maintenance, whi
 git commit-graph write --reachable
 ```
 
-To keep the commit-graph up to date, use `git maintenance start` in the repository. If trim checks more than 5000 commits in a repository without a commit-graph, it shows this advice on stderr.
+To keep the commit-graph up to date, use `git maintenance start` in the repository. If git-pare checks more than 5000 commits in a repository without a commit-graph, it shows this advice on stderr.
 
 ## Documentation
 

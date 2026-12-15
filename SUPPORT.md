@@ -14,7 +14,7 @@ Use the [bug report template](../../issues/new?template=bug_report.yml). Include
 
 - The steps that cause the bug
 - What you expected and what occurred
-- The version of trim, git and your operating system
+- The version of git-pare, git and your operating system
 
 To repair a bug yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

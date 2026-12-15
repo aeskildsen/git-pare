@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Correctness and speed check of trim on public repositories with known
+# Correctness and speed check of git-pare on public repositories with known
 # answers. Run it in the dev shell: nix develop -c bench/run.sh [name...]
 #
 # For each repository in bench/repos.tsv, the script makes a clone without a
@@ -19,7 +19,7 @@
 # formats they read, and the graph can change the time a lot.
 #
 # Environment:
-#   TRIM          the trim binary to measure (default: a release build of
+#   PARE          the git-pare binary to measure (default: a release build of
 #                 this checkout)
 #   BENCH_LABEL   name of the measured build in the results (default: the
 #                 short commit of this checkout)
@@ -40,18 +40,18 @@ read -r -a depths <<<"${BENCH_DEPTHS:-10 100 1000 10000}"
 read -r -a graphs <<<"${BENCH_GRAPHS:-split single none}"
 runs=${BENCH_RUNS:-3}
 
-if [[ -z ${TRIM:-} ]]; then
+if [[ -z ${PARE:-} ]]; then
   cargo build --release --quiet --manifest-path "$root/Cargo.toml"
-  TRIM=$root/target/release/trim
+  PARE=$root/target/release/git-pare
   dirty=$(git -C "$root" diff --quiet HEAD -- src Cargo.toml Cargo.lock || echo "-dirty")
   label=${BENCH_LABEL:-$(git -C "$root" rev-parse --short HEAD)$dirty}
 else
-  label=${BENCH_LABEL:-$(basename "$TRIM")}
+  label=${BENCH_LABEL:-$(basename "$PARE")}
 fi
 
 # Fixed identities and dates give the same commit ids on each run.
-export GIT_AUTHOR_NAME="trim bench" GIT_AUTHOR_EMAIL="bench@example.invalid"
-export GIT_COMMITTER_NAME="trim bench" GIT_COMMITTER_EMAIL="bench@example.invalid"
+export GIT_AUTHOR_NAME="git-pare bench" GIT_AUTHOR_EMAIL="bench@example.invalid"
+export GIT_COMMITTER_NAME="git-pare bench" GIT_COMMITTER_EMAIL="bench@example.invalid"
 export GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z"
 
 repo=""
@@ -80,7 +80,7 @@ prepare_clone() {
   g update-ref "refs/remotes/origin/$branch" "$pin"
   g symbolic-ref HEAD "refs/heads/$branch"
   # A --single-branch clone has no origin/HEAD; a normal clone has one, and
-  # trim uses it to find the default branch.
+  # git-pare uses it to find the default branch.
   g symbolic-ref "refs/remotes/origin/HEAD" "refs/remotes/origin/$branch"
   g for-each-ref --format='delete %(refname)' refs/heads/bench/ | g update-ref --stdin
 }
@@ -148,12 +148,12 @@ set_graph() {
   esac
 }
 
-# Compares the output of trim with the expected results. Prints the number
+# Compares the output of git-pare with the expected results. Prints the number
 # of correct cases and a line for each wrong one.
 check() {
   local expected=$1 out correct=0 total=0 branch want got
-  if ! out=$("$TRIM" "$repo"); then
-    echo "trim failed on $repo" >&2
+  if ! out=$("$PARE" "$repo"); then
+    echo "git-pare failed on $repo" >&2
     return 1
   fi
   while IFS=$'\t' read -r branch want; do
@@ -202,12 +202,12 @@ while IFS=$'\t' read -r name url branch pin; do
   for graph in "${graphs[@]}"; do
     set_graph "$graph"
     # A command substitution (not a process substitution) lets set -e stop
-    # the script when trim fails.
+    # the script when git-pare fails.
     result=$(check "$expected")
     read -r correct total <<<"$result"
     csv=$(mktemp)
     hyperfine --shell=none --style=none --warmup 1 --runs "$runs" \
-      --export-csv "$csv" "$TRIM $repo" >/dev/null
+      --export-csv "$csv" "$PARE $repo" >/dev/null
     # Find the columns by name: the CSV layout changed in hyperfine 2.
     read -r mean stddev mem < <(awk -F, '
       NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
@@ -228,6 +228,6 @@ while IFS=$'\t' read -r name url branch pin; do
 done <"$here/repos.tsv"
 
 echo
-echo "trim $label"
+echo "git-pare $label"
 printf '%s\n' "${summary[@]}"
 echo "Results: $results"

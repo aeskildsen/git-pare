@@ -9,11 +9,11 @@ Guidance for coding agents in this repository. `DEVELOPING.md` is the reference 
 
 ## Code
 
-- trim reads git data with gitoxide (`gix`). It does not run the `git` command to find stale branches.
-- trim must not delete a branch whose changes are not on the base branch. A change to the detection (merged, rebased, squashed) needs tests for a branch that trim must not find. When a result is not sure, trim does not show the branch.
-- Run `bench/run.sh` (see "Benchmark" in `DEVELOPING.md`) after a change that can make trim slower. It downloads approximately 1.5 GB the first time.
+- git-pare reads git data with gitoxide (`gix`). It does not run the `git` command to find stale branches.
+- git-pare must not delete a branch whose changes are not on the base branch. A change to the detection (merged, rebased, squashed) needs tests for a branch that git-pare must not find. When a result is not sure, git-pare does not show the branch.
+- Run `bench/run.sh` (see "Benchmark" in `DEVELOPING.md`) after a change that can make git-pare slower. It downloads approximately 1.5 GB the first time.
 
 ## Releases
 
-- A pull request that changes the behaviour of trim adds a line under `## [Unreleased]` in `CHANGELOG.md`.
+- A pull request that changes the behaviour of git-pare adds a line under `## [Unreleased]` in `CHANGELOG.md`.
 - A release is a tag push. `just release <x.y.z>` makes the tag after its checks, and `git push origin v<x.y.z>` publishes it. Do both only when the user tells you to.

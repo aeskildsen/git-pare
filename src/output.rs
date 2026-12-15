@@ -79,7 +79,7 @@ fn plural(n: usize, word: &str, words: &str) -> String {
     format!("{n} {}", if n == 1 { word } else { words })
 }
 
-/// " in 2 of 5 repositories", or nothing if trim checked one repository.
+/// " in 2 of 5 repositories", or nothing if git-pare checked one repository.
 fn where_(some: usize, all: usize) -> String {
     if all == 1 {
         String::new()
@@ -92,7 +92,7 @@ fn width<'a>(cells: impl Iterator<Item = &'a str>) -> usize {
     cells.map(|c| c.chars().count()).max().unwrap_or(0)
 }
 
-/// The branches that trim found, in groups by repository.
+/// The branches that git-pare found, in groups by repository.
 pub fn list(
     out: &mut impl Write,
     p: &Painter,
@@ -133,7 +133,7 @@ pub fn list(
     }
 }
 
-/// The branches that trim deleted or kept, in groups by repository.
+/// The branches that git-pare deleted or kept, in groups by repository.
 pub fn deleted(
     out: &mut impl Write,
     p: &Painter,

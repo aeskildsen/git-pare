@@ -1,5 +1,5 @@
 [package]
-name = "trim"
+name = "git-pare"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
@@ -16,6 +16,7 @@ anstyle = "1.0.14"
 clap = { version = "4.6.10", features = ["derive"] }
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "revision", "blob-diff", "max-performance"] }
 rayon = "1.12.0"
+clap_mangen = "0.3.4"
 
 [dev-dependencies]
 tempfile = "3.27.0"

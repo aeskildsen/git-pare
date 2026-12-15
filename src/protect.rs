@@ -1,4 +1,4 @@
-//! Branches that trim never deletes.
+//! Branches that git-pare never deletes.
 //!
 //! These branches are protected without any setting:
 //!
@@ -8,9 +8,9 @@
 //! The option `--unprotect` takes a name out of this list. The option
 //! `--protect` adds names. A name from `--protect` always wins.
 //!
-//! The comparison branch (`--base`) is not here: trim never reports it.
+//! The comparison branch (`--base`) is not here: git-pare never reports it.
 
-/// Branch names that trim protects in each repository.
+/// Branch names that git-pare protects in each repository.
 const DEFAULT_NAMES: [&str; 4] = ["main", "master", "trunk", "develop"];
 
 pub struct Protection {
@@ -28,7 +28,7 @@ impl Protection {
         }
     }
 
-    /// True if trim must not delete the branch `name`. For a branch on the
+    /// True if git-pare must not delete the branch `name`. For a branch on the
     /// remote, `name` is the name without the remote.
     pub fn protects(&self, name: &str) -> bool {
         if self.protect.iter().any(|p| glob(p, name)) {

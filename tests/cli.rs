@@ -1,5 +1,5 @@
 //! End-to-end tests: make scratch repositories with the git CLI, run the
-//! trim binary on them and read its tab-separated output.
+//! git-pare binary on them and read its tab-separated output.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -49,17 +49,17 @@ fn new_repo() -> TempDir {
     dir
 }
 
-fn trim(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_trim"))
+fn pare(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_git-pare"))
         .args(args)
         .arg(dir)
         .output()
-        .expect("trim runs")
+        .expect("git-pare runs")
 }
 
-/// (branch, how) for each line of trim's output.
+/// (branch, how) for each line of git-pare's output.
 fn found(dir: &Path) -> Vec<(String, String)> {
-    let out = trim(dir, &[]);
+    let out = pare(dir, &[]);
     assert!(
         out.status.success(),
         "{}",
@@ -389,8 +389,8 @@ fn fetch_finds_merge_after_last_fetch() {
     let cl = clone.path();
     let main_before = git(cl, &["rev-parse", "main"]);
 
-    assert_eq!(lines(&trim(cl, &[])), Vec::<String>::new());
-    assert_eq!(lines(&trim(cl, &["--fetch"])), vec!["feat squashed"]);
+    assert_eq!(lines(&pare(cl, &[])), Vec::<String>::new());
+    assert_eq!(lines(&pare(cl, &["--fetch"])), vec!["feat squashed"]);
     // The local branches do not move.
     assert_eq!(git(cl, &["rev-parse", "main"]), main_before);
 }
@@ -399,7 +399,7 @@ fn fetch_finds_merge_after_last_fetch() {
 fn fetch_with_switch_deletes_checked_out_branch() {
     let (_up, clone) = merged_after_last_fetch();
     let cl = clone.path();
-    let out = trim(cl, &["--fetch", "--delete", "--switch"]);
+    let out = pare(cl, &["--fetch", "--delete", "--switch"]);
     assert!(
         out.status.success(),
         "{}",
@@ -417,7 +417,7 @@ fn fetch_keeps_unmerged_branch() {
     // the upstream does not have.
     commit(up, "other.txt", "other\n", "other");
     commit(cl, "a.txt", "one\ntwo\nthree\n", "a3");
-    assert_eq!(lines(&trim(cl, &["--fetch"])), Vec::<String>::new());
+    assert_eq!(lines(&pare(cl, &["--fetch"])), Vec::<String>::new());
 }
 
 #[test]
@@ -425,7 +425,7 @@ fn fetch_failure_is_reported_and_check_goes_on() {
     let (up, clone) = squashed_on_remote();
     let cl = clone.path();
     drop(up);
-    let out = trim(cl, &["--fetch"]);
+    let out = pare(cl, &["--fetch"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("cannot fetch origin"));
     assert_eq!(lines(&out), vec!["feat squashed"]);
@@ -435,7 +435,7 @@ fn fetch_failure_is_reported_and_check_goes_on() {
 fn fetch_skips_repository_without_origin() {
     let repo = new_repo();
     let d = repo.path();
-    let out = trim(d, &["--fetch"]);
+    let out = pare(d, &["--fetch"]);
     assert!(out.status.success());
     assert!(out.stderr.is_empty());
 }
@@ -452,7 +452,7 @@ fn delete_removes_stale_branches_only() {
     commit(d, "b.txt", "b\n", "b");
     git(d, &["checkout", "-q", "main"]);
 
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.starts_with("Deleted feat in "), "{stdout}");
@@ -469,7 +469,7 @@ fn delete_keeps_checked_out_branch() {
     git(d, &["commit", "-q", "-m", "squashed feat"]);
     git(d, &["checkout", "-q", "feat"]);
 
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("checked out; not deleted"));
     assert!(git(d, &["branch", "--list", "feat"]).contains("feat"));
@@ -520,7 +520,7 @@ fn keeps_develop_by_default() {
     let d = repo.path();
     merged_long_lived_branches(d);
     assert_eq!(found(d), vec![pair("release/1", "merged")]);
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["develop", "main"]);
 }
@@ -534,7 +534,7 @@ fn keeps_default_names_when_the_base_is_another_branch() {
     git(d, &["branch", "master"]);
     git(d, &["branch", "trunk", "main"]);
     // main, master and trunk are all behind develop, so they are merged.
-    let out = trim(d, &["--base", "develop", "--delete"]);
+    let out = pare(d, &["--base", "develop", "--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["develop", "main", "master", "trunk"]);
 }
@@ -549,7 +549,7 @@ fn keeps_default_branch_with_another_name_when_the_base_is_another_branch() {
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
     git(cl, &["checkout", "-q", "-b", "work"]);
     commit(cl, "w.txt", "w\n", "work");
-    let out = trim(cl, &["--base", "work", "--delete"]);
+    let out = pare(cl, &["--base", "work", "--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(cl), vec!["stable", "work"]);
 }
@@ -559,7 +559,7 @@ fn unprotect_deletes_a_default_name() {
     let repo = new_repo();
     let d = repo.path();
     merged_long_lived_branches(d);
-    let out = trim(d, &["--delete", "--unprotect", "develop"]);
+    let out = pare(d, &["--delete", "--unprotect", "develop"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["main"]);
 }
@@ -574,7 +574,7 @@ fn unprotect_deletes_the_default_branch_of_the_remote() {
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
     git(cl, &["checkout", "-q", "-b", "work"]);
     commit(cl, "w.txt", "w\n", "work");
-    let out = trim(cl, &["--base", "work", "--delete", "--unprotect", "stable"]);
+    let out = pare(cl, &["--base", "work", "--delete", "--unprotect", "stable"]);
     assert!(out.status.success());
     assert_eq!(branches(cl), vec!["work"]);
 }
@@ -586,7 +586,7 @@ fn protect_keeps_branches_that_match_a_glob() {
     merged_long_lived_branches(d);
     git(d, &["branch", "hotfix-2"]);
     git(d, &["branch", "hotfix-22"]);
-    let out = trim(d, &["--delete", "--protect", "release/*,hotfix-?"]);
+    let out = pare(d, &["--delete", "--protect", "release/*,hotfix-?"]);
     assert!(out.status.success());
     assert_eq!(
         branches(d),
@@ -599,7 +599,7 @@ fn protect_wins_over_unprotect() {
     let repo = new_repo();
     let d = repo.path();
     merged_long_lived_branches(d);
-    let out = trim(
+    let out = pare(
         d,
         &["--delete", "--protect", "develop", "--unprotect", "develop"],
     );
@@ -616,7 +616,7 @@ fn keeps_develop_on_the_remote_by_default() {
     let clone = TempDir::new().unwrap();
     let cl = clone.path();
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
-    let out = trim(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remotes", "--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(up), vec!["develop", "main"]);
 }
@@ -629,7 +629,7 @@ fn unprotect_deletes_develop_on_the_remote() {
     let clone = TempDir::new().unwrap();
     let cl = clone.path();
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
-    let out = trim(cl, &["--remotes", "--delete", "--unprotect", "develop"]);
+    let out = pare(cl, &["--remotes", "--delete", "--unprotect", "develop"]);
     assert!(out.status.success());
     assert_eq!(branches(up), vec!["main"]);
 }
@@ -660,7 +660,7 @@ fn keeps_branch_that_a_rebase_is_rewriting() {
     merged_feature_with_two_commits(d);
     git(d, &["checkout", "-q", "feat"]);
     stop_rebase_of_feature(d);
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["feat", "main"]);
 }
@@ -674,7 +674,7 @@ fn keeps_branch_that_a_rebase_in_a_linked_worktree_is_rewriting() {
     let wt = linked.path().join("wt");
     git(d, &["worktree", "add", "-q", wt.to_str().unwrap(), "feat"]);
     stop_rebase_of_feature(&wt);
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["feat", "main"]);
 }
@@ -688,7 +688,7 @@ fn keeps_branch_that_a_bisect_started_on() {
     git(d, &["bisect", "start"]);
     git(d, &["bisect", "bad", "HEAD"]);
     git(d, &["bisect", "good", "HEAD~2"]);
-    let out = trim(d, &["--delete"]);
+    let out = pare(d, &["--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(d), vec!["feat", "main"]);
 }
@@ -730,13 +730,13 @@ fn shallow_clone_does_not_delete_an_open_branch() {
         git(cl, &["branch", branch, &format!("origin/{branch}")]);
     }
     assert_eq!(git(cl, &["rev-parse", "--is-shallow-repository"]), "true\n");
-    let out = trim(cl, &["--delete"]);
+    let out = pare(cl, &["--delete"]);
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // The history is cut, so trim cannot prove that a branch is merged. It
+    // The history is cut, so git-pare cannot prove that a branch is merged. It
     // keeps each branch.
     assert_eq!(branches(cl), vec!["main", "merged", "open"]);
 }
@@ -763,10 +763,22 @@ fn partial_clone_stops_with_a_message_and_deletes_nothing() {
     for branch in ["merged", "open"] {
         git(cl, &["branch", branch, &format!("origin/{branch}")]);
     }
-    let out = trim(cl, &["--delete"]);
+    let out = pare(cl, &["--delete"]);
     assert!(!out.status.success());
     assert!(stderr(&out).contains("partial clone"), "{}", stderr(&out));
     assert_eq!(branches(cl), vec!["main", "merged", "open"]);
+}
+
+#[test]
+fn man_writes_the_manual_page() {
+    let out = Command::new(env!("CARGO_BIN_EXE_git-pare"))
+        .arg("--man")
+        .output()
+        .expect("git-pare runs");
+    assert!(out.status.success());
+    let page = String::from_utf8(out.stdout).unwrap();
+    assert!(page.contains(".TH git-pare 1"), "{page}");
+    assert!(page.contains(r"\-\-protect"), "{page}");
 }
 
 fn lines(out: &Output) -> Vec<String> {
@@ -780,10 +792,10 @@ fn lines(out: &Output) -> Vec<String> {
 fn remotes_lists_remote_branches() {
     let (_up, clone) = squashed_on_remote();
     let cl = clone.path();
-    assert_eq!(lines(&trim(cl, &[])), vec!["feat squashed"]);
+    assert_eq!(lines(&pare(cl, &[])), vec!["feat squashed"]);
     // origin/main and origin/HEAD are not in the list.
     assert_eq!(
-        lines(&trim(cl, &["--remotes"])),
+        lines(&pare(cl, &["--remotes"])),
         vec!["feat squashed", "origin/feat squashed"]
     );
 }
@@ -793,7 +805,7 @@ fn remotes_delete_removes_branch_on_remote() {
     let (upstream, clone) = squashed_on_remote();
     let (up, cl) = (upstream.path(), clone.path());
 
-    let out = trim(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remotes", "--delete"]);
     assert!(
         out.status.success(),
         "{}",
@@ -822,7 +834,7 @@ fn remotes_delete_keeps_branch_that_changed_after_fetch() {
     commit(ot, "a.txt", "one\ntwo\nthree\n", "a3");
     git(ot, &["push", "-q", "origin", "feat"]);
 
-    let out = trim(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remotes", "--delete"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("origin/feat not deleted"), "{stderr}");
@@ -869,7 +881,7 @@ fn many_commits(dir: &Path, n: usize) {
     assert!(child.wait().unwrap().success());
 }
 
-/// A repository where trim walks more than 5000 commits: an open branch
+/// A repository where git-pare walks more than 5000 commits: an open branch
 /// that forked before 6000 commits on main.
 fn long_walk() -> TempDir {
     let repo = new_repo();
@@ -889,7 +901,7 @@ fn stderr(out: &Output) -> String {
 #[test]
 fn hints_at_commit_graph_after_long_walk() {
     let repo = long_walk();
-    let out = trim(repo.path(), &[]);
+    let out = pare(repo.path(), &[]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
         stderr(&out).contains("without a commit-graph"),
@@ -902,7 +914,7 @@ fn hints_at_commit_graph_after_long_walk() {
 fn no_commit_graph_hint_with_commit_graph() {
     let repo = long_walk();
     git(repo.path(), &["commit-graph", "write", "--reachable"]);
-    let out = trim(repo.path(), &[]);
+    let out = pare(repo.path(), &[]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(stderr(&out), "");
 }
@@ -916,7 +928,7 @@ fn no_commit_graph_hint_after_short_walk() {
     commit(d, "b.txt", "b\n", "b");
     git(d, &["checkout", "-q", "main"]);
     git(d, &["branch", "-q", "-D", "feat"]);
-    let out = trim(d, &[]);
+    let out = pare(d, &[]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(stderr(&out), "");
 }
@@ -925,7 +937,7 @@ fn no_commit_graph_hint_after_short_walk() {
 fn skips_repository_without_commits() {
     let dir = TempDir::new().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
-    let out = trim(dir.path(), &[]);
+    let out = pare(dir.path(), &[]);
     assert!(out.status.success());
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
 }
@@ -941,7 +953,7 @@ fn searches_directories_for_repositories() {
         commit(&d, "more.txt", "more\n", "more");
     }
 
-    let out = trim(root.path(), &[]);
+    let out = pare(root.path(), &[]);
     let stdout = String::from_utf8(out.stdout).unwrap();
     let repos: Vec<&str> = stdout
         .lines()
@@ -950,15 +962,15 @@ fn searches_directories_for_repositories() {
     assert_eq!(repos.len(), 2, "{stdout}");
     assert!(repos[0].ends_with("group/two") && repos[1].ends_with("one"));
 
-    let out = trim(root.path(), &["--depth", "1"]);
+    let out = pare(root.path(), &["--depth", "1"]);
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
 }
 
-/// stdout of trim with the layout for a person, without colour codes.
+/// stdout of git-pare with the layout for a person, without colour codes.
 fn for_person(dir: &Path, args: &[&str]) -> (String, String) {
     let mut args = args.to_vec();
     args.extend(["--color", "always"]);
-    let out = trim(dir, &args);
+    let out = pare(dir, &args);
     let strip = |b: &[u8]| {
         let s = String::from_utf8_lossy(b).into_owned();
         let mut plain = String::new();
@@ -983,7 +995,7 @@ fn groups_branches_by_repository() {
     git(d, &["branch", "done"]);
     commit(d, "more.txt", "more\n", "more");
 
-    let out = trim(d, &["--color", "always"]);
+    let out = pare(d, &["--color", "always"]);
     let stdout = String::from_utf8(out.stdout).unwrap();
     let name = d.file_name().unwrap().to_str().unwrap();
     assert!(
@@ -1081,7 +1093,7 @@ fn current_branch(dir: &Path) -> String {
 #[test]
 fn switch_needs_delete() {
     let repo = new_repo();
-    let out = trim(repo.path(), &["--switch"]);
+    let out = pare(repo.path(), &["--switch"]);
     assert!(!out.status.success());
 }
 
@@ -1090,7 +1102,7 @@ fn switch_moves_to_base_and_deletes() {
     let repo = on_squashed_feature();
     let d = repo.path();
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(
         out.status.success(),
         "{}",
@@ -1111,7 +1123,7 @@ fn switch_uses_explicit_base() {
     git(d, &["branch", "develop"]);
     git(d, &["checkout", "-q", "-b", "done"]);
 
-    let out = trim(d, &["--delete", "--switch", "--base", "develop"]);
+    let out = pare(d, &["--delete", "--switch", "--base", "develop"]);
     assert!(
         out.status.success(),
         "{}",
@@ -1127,7 +1139,7 @@ fn switch_refuses_uncommitted_change() {
     let d = repo.path();
     std::fs::write(d.join("a.txt"), "edited\n").unwrap();
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -1148,7 +1160,7 @@ fn switch_refuses_staged_change() {
     std::fs::write(d.join("new.txt"), "new\n").unwrap();
     git(d, &["add", "new.txt"]);
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("changes are not committed"));
     assert_eq!(current_branch(d), "feat");
@@ -1160,7 +1172,7 @@ fn switch_ignores_untracked_file() {
     let d = repo.path();
     std::fs::write(d.join("notes.txt"), "mine\n").unwrap();
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(
         out.status.success(),
         "{}",
@@ -1179,7 +1191,7 @@ fn switch_refuses_operation_in_progress() {
     let d = repo.path();
     git(d, &["bisect", "start"]);
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("a bisect is in progress"), "{stderr}");
@@ -1193,7 +1205,7 @@ fn switch_refuses_remote_only_base() {
     git(cl, &["checkout", "-q", "feat"]);
     git(cl, &["branch", "-q", "-D", "main"]);
 
-    let out = trim(cl, &["--delete", "--switch"]);
+    let out = pare(cl, &["--delete", "--switch"]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -1215,7 +1227,7 @@ fn switch_leaves_linked_worktree() {
         &["worktree", "add", "-q", wt_path.to_str().unwrap(), "done"],
     );
 
-    let out = trim(d, &["--delete", "--switch"]);
+    let out = pare(d, &["--delete", "--switch"]);
     assert!(out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
