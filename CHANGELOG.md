@@ -9,6 +9,12 @@ All important changes to trim are in this file. The format is from [Keep a Chang
 - The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, trim did not find the lower branches of a stack when only the top branch was squash-merged.
 - A hint on stderr when trim checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
 
+### Fixed
+
+- A change of the indentation was equal to a change of the same line with different whitespace. trim now compares the exact lines, so it does not show a branch whose indentation differs from the default branch.
+- A change of the executable bit was equal to a change of the executable bit in the other direction. The file mode is now part of the patch-id.
+- A lower branch of a stack was shown when a later commit of the upper branch replaced or edited its lines in the same file. trim now compares the lines, not only the file names.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

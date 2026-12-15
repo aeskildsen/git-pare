@@ -124,9 +124,9 @@ trim does four checks, in this sequence:
 1. **merged**: The default branch contains the last commit of the branch. A new branch without commits also gets this result.
 2. **rebased**: Each commit on the branch has a commit with the same patch-id on the default branch. A rebase merge or a cherry-pick gives this result.
 3. **squashed**: The full change of the branch has the same patch-id as one commit on the default branch. A squash merge gives this result.
-4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. trim also makes sure that the upper branch still changes each file that the lower branch changes. If a later commit removed the change of the lower branch from the file completely, trim does not show the lower branch. trim does not see a removal from one part of a file.
+4. **stacked**: The branch is a lower part of a branch with one of the results above: its last commit is an ancestor of the last commit of that branch. A stack of pull requests gives this result when only the top one is squash-merged. trim also makes sure that the upper branch still has the change of the lower branch: no later commit of the upper branch touches a line that the lower branch added or the place where it removed lines. If a file is not a regular text file, it must be the same in both branches. If trim is not sure, it does not show the lower branch.
 
-A patch-id is a hash of a change. It does not include line numbers or whitespace. Thus, a change keeps its patch-id when it moves to a different parent commit. trim calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
+A patch-id is a hash of a change. It includes the file mode and the exact lines, also whitespace, because the indentation has a meaning in some files. It does not include line numbers. Thus, a change keeps its patch-id when it moves to a different parent commit. trim calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
 
 trim can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. trim does not show a branch that has a change that is not on the default branch.
 

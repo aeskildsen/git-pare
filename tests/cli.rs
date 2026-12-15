@@ -277,6 +277,42 @@ fn ignores_stacked_branch_whose_change_the_upper_branch_replaced() {
 }
 
 #[test]
+fn ignores_stacked_branch_whose_line_the_upper_branch_edited() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit(d, "f.txt", "1\n2\n3\n", "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "f.txt", "1\n2\n3\nfirst\nsecond\n", "lower change");
+    git(d, &["branch", "lower"]);
+    commit(d, "f.txt", "1\n2\n3\nfirst\nSECOND\n", "edit a line");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    // main has "SECOND", not the line "second" of `lower`.
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
+#[test]
+fn finds_stacked_branch_when_the_upper_branch_edits_elsewhere_in_the_file() {
+    let repo = new_repo();
+    let d = repo.path();
+    let lines =
+        |first: &str, last: &str| format!("{first}\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n{last}\n");
+    commit(d, "f.txt", &lines("1", "13"), "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "f.txt", &lines("ONE", "13"), "lower change");
+    git(d, &["branch", "lower"]);
+    commit(d, "f.txt", &lines("ONE", "THIRTEEN"), "upper change");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    assert_eq!(
+        found(d),
+        vec![pair("feat", "squashed"), pair("lower", "stacked")]
+    );
+}
+
+#[test]
 fn finds_squash_that_main_reverted_later() {
     let repo = new_repo();
     let d = repo.path();

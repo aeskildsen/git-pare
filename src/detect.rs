@@ -14,8 +14,10 @@
 //!    stack of pull requests, where only the top one was squash-merged, gives
 //!    this result.
 //!
-//! A patch-id is a hash of a diff that ignores line numbers and whitespace, so
-//! the same change gives the same id after it moves to a different parent.
+//! A patch-id is a hash of a diff that ignores line numbers, so the same
+//! change gives the same id after it moves to a different parent. It does not
+//! ignore whitespace, because whitespace has a meaning in some files (YAML,
+//! Python, Makefiles), and it includes the file mode.
 //! The check can miss a branch (for example, when a merge needed a conflict
 //! fix), but it does not report a branch whose change is not on the base.
 //!
@@ -29,8 +31,10 @@ use gix::ObjectId;
 use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
 use gix::diff::tree::{Recorder, State, recorder::Change};
 use gix::objs::TreeRefIter;
+use gix::objs::tree::EntryKind;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,12 +70,20 @@ const CONTEXT: u32 = 3;
 /// git treats a file as binary if its first 8000 bytes contain a NUL byte.
 const BINARY_PROBE: usize = 8000;
 
-/// One changed file: its path and the blob on each side. `None` is a side
+/// One side of a changed file: the object and the kind of the tree entry
+/// (regular file, executable file, symbolic link or submodule).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Side {
+    oid: ObjectId,
+    kind: EntryKind,
+}
+
+/// One changed file: its path and the entry on each side. `None` is a side
 /// where the file does not exist (or is a directory).
 struct FileChange {
     path: Vec<u8>,
-    old: Option<(ObjectId, bool)>,
-    new: Option<(ObjectId, bool)>,
+    old: Option<Side>,
+    new: Option<Side>,
 }
 
 /// Classifies branches of one repository. It keeps the changed files and the
@@ -185,14 +197,15 @@ impl Detector {
     ///
     /// `upper` must be a tip that [`Detector::classify`] found rebased or
     /// squashed against `base`. `tip` must be a branch that `classify` did
-    /// not find. `tip` must be an ancestor of `upper`, so each commit of the branch is
-    /// also a commit of the upper branch. The upper branch must also change
-    /// each file that the branch changes, both compared with their merge base
-    /// with `base`. Without this condition, a later commit of the upper
-    /// branch can remove the change of the branch, and the change is then not
-    /// in `base`. This check sees a change that a later commit removes from a
-    /// file completely. It does not see a change that a later commit removes
-    /// from one part of a file only.
+    /// not find. `tip` must be an ancestor of `upper`, so each commit of the
+    /// branch is also a commit of the upper branch. The upper branch must also
+    /// keep the change of the branch in each file, compared with their merge
+    /// base with `base`. Without this condition, a later commit of the upper
+    /// branch can remove or replace the change of the branch, and the change
+    /// is then not in `base`. For a text file, the later commits must not
+    /// touch a line that the branch adds, and must not touch the place where
+    /// the branch removes lines. For any other file, the file must be the same
+    /// in both branches. When the check is not sure, the answer is no.
     pub fn stacked(&mut self, tip: ObjectId, upper: ObjectId, base: ObjectId) -> Result<bool> {
         if tip == upper {
             return Ok(false);
@@ -207,13 +220,65 @@ impl Detector {
         if !in_upper {
             return Ok(false);
         }
-        let Some(paths) = self.net_paths(tip, base)? else {
+        let Some(lower) = self.net_changes(tip, base)? else {
             return Ok(false);
         };
-        let Some(upper_paths) = self.net_paths(upper, base)? else {
+        let Some(upper) = self.net_changes(upper, base)? else {
             return Ok(false);
         };
-        Ok(!paths.is_empty() && paths.is_subset(&upper_paths))
+        if lower.is_empty() {
+            return Ok(false);
+        }
+        for change in &lower {
+            let Some(later) = upper.iter().find(|c| c.path == change.path) else {
+                return Ok(false);
+            };
+            if !self.kept(change, later)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// True if the change of a lower branch to one file is still in the file
+    /// of the upper branch, which contains the lower branch.
+    fn kept(&self, lower: &FileChange, upper: &FileChange) -> Result<bool> {
+        if lower.new == upper.new {
+            return Ok(true);
+        }
+        // The file is different in the upper branch. Only the lines of a
+        // regular text file can tell if the change is still there.
+        let (Some(lower_new), Some(upper_new)) = (lower.new, upper.new) else {
+            return Ok(false);
+        };
+        let regular = |kind| matches!(kind, EntryKind::Blob | EntryKind::BlobExecutable);
+        if lower_new.kind != upper_new.kind || !regular(lower_new.kind) {
+            return Ok(false);
+        }
+        let (Blob::Text(before), Blob::Text(lower_text), Blob::Text(upper_text)) = (
+            self.blob(lower.old)?,
+            self.blob(lower.new)?,
+            self.blob(upper.new)?,
+        ) else {
+            return Ok(false);
+        };
+        let made = hunks(&before, &lower_text);
+        let later = hunks(&lower_text, &upper_text);
+        // Both lists use the lines of the lower file: `made` by its `after`
+        // range, `later` by its `before` range.
+        Ok(made.iter().all(|(_, mine)| {
+            later.iter().all(|(theirs, _)| {
+                if mine.is_empty() {
+                    // The lower branch removed lines here. A later change at
+                    // the same place can put them back.
+                    !(theirs.start <= mine.start && mine.start <= theirs.end)
+                } else {
+                    // A later change that removes or replaces a line of the
+                    // lower branch. An insertion between two lines keeps them.
+                    theirs.is_empty() || theirs.end <= mine.start || mine.end <= theirs.start
+                }
+            })
+        }))
     }
 
     fn keep_range(&mut self, tip: ObjectId, base: ObjectId, commits: Vec<ObjectId>) {
@@ -223,14 +288,13 @@ impl Detector {
 
     /// The files that the branch at `tip` changes, compared with its merge
     /// base with `base`. `None` if the histories are not related.
-    fn net_paths(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<BTreeSet<Vec<u8>>>> {
+    fn net_changes(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<Vec<FileChange>>> {
         let Some(merge_base) = self.repo.merge_base(tip, base)? else {
             return Ok(None);
         };
         let old = self.tree_of(merge_base.detach())?;
         let new = self.tree_of(tip)?;
-        let diff = self.tree_diff(Some(old), new)?;
-        Ok(Some(diff.into_iter().map(|c| c.path).collect()))
+        Ok(Some(self.tree_diff(Some(old), new)?))
     }
 
     /// The number of commits that the checks walked.
@@ -285,7 +349,10 @@ impl Detector {
 
         // A directory entry is not a file. Its files come as separate changes.
         let side = |mode: gix::objs::tree::EntryMode, oid: ObjectId| {
-            (!mode.is_tree()).then_some((oid, mode.is_commit()))
+            (!mode.is_tree()).then_some(Side {
+                oid,
+                kind: mode.kind(),
+            })
         };
         let mut out = Vec::new();
         for change in recorder.records {
@@ -364,11 +431,12 @@ impl Detector {
         Ok(id)
     }
 
-    /// A hash of the changes in `diff`. For each file, it hashes the path,
-    /// then for each hunk of a line diff the removed lines, the added lines
-    /// and up to three lines of context on each side. It ignores line numbers
-    /// and all whitespace. For a binary file or a submodule, it hashes the
-    /// two object ids.
+    /// A hash of the changes in `diff`. For each file, it hashes the path and
+    /// the kind of the entry on each side (so a change of the executable bit
+    /// counts), then for each hunk of a line diff the removed lines, the added
+    /// lines and up to three lines of context on each side. It ignores line
+    /// numbers only. For a binary file or a submodule, it hashes the two
+    /// object ids.
     ///
     /// An empty diff matches every other empty diff, so it proves nothing and
     /// gives `None`.
@@ -379,6 +447,8 @@ impl Detector {
         let mut h = PatchHasher::new();
         for change in diff {
             h.bytes(b"file", &change.path);
+            let kind = |side: Option<Side>| side.map_or(0, |s| s.kind as u16).to_le_bytes();
+            h.bytes(b"mode", &[kind(change.old), kind(change.new)].concat());
             let old = self.blob(change.old)?;
             let new = self.blob(change.new)?;
             match (old, new) {
@@ -392,11 +462,14 @@ impl Detector {
         Ok(Some(h.finish()))
     }
 
-    fn blob(&self, side: Option<(ObjectId, bool)>) -> Result<Blob> {
+    fn blob(&self, side: Option<Side>) -> Result<Blob> {
         match side {
             None => Ok(Blob::Text(Vec::new())),
-            Some((oid, true)) => Ok(Blob::Opaque(oid)),
-            Some((oid, false)) => {
+            Some(Side {
+                oid,
+                kind: EntryKind::Commit,
+            }) => Ok(Blob::Opaque(oid)),
+            Some(Side { oid, .. }) => {
                 let data = self.repo.find_blob(oid)?.detach().data;
                 let probe = &data[..data.len().min(BINARY_PROBE)];
                 if probe.contains(&0) {
@@ -407,6 +480,15 @@ impl Detector {
             }
         }
     }
+}
+
+/// The hunks of a line diff, as the line ranges on the old and the new side.
+fn hunks(old: &[u8], new: &[u8]) -> Vec<(Range<u32>, Range<u32>)> {
+    let input = InternedInput::new(byte_lines(old), byte_lines(new));
+    Diff::compute(Algorithm::Histogram, &input)
+        .hunks()
+        .map(|h| (h.before, h.after))
+        .collect()
 }
 
 /// One side of a file change, ready to hash.
@@ -449,14 +531,10 @@ impl PatchHasher {
         }
     }
 
-    /// Hashes a line without its whitespace.
+    /// Hashes a line as it is. Whitespace and line endings count: the same
+    /// words with different indentation are a different change.
     fn line(&mut self, tag: &[u8], line: &[u8]) {
-        let stripped: Vec<u8> = line
-            .iter()
-            .copied()
-            .filter(|b| !b.is_ascii_whitespace())
-            .collect();
-        self.bytes(tag, &stripped);
+        self.bytes(tag, line);
     }
 
     fn text_diff(&mut self, old: &[u8], new: &[u8]) {
