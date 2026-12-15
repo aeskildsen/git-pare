@@ -381,6 +381,111 @@ fn finds_a_cherry_pick_in_a_repetitive_file() {
     assert_eq!(found(d), vec![pair("feat", "rebased")]);
 }
 
+/// Commits a file with these bytes.
+fn commit_bytes(dir: &Path, file: &str, content: &[u8], msg: &str) {
+    std::fs::write(dir.join(file), content).unwrap();
+    git(dir, &["add", file]);
+    git(dir, &["commit", "-q", "-m", msg]);
+}
+
+#[test]
+fn ignores_a_binary_change_that_main_does_differently() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit_bytes(d, "b.dat", &[0, 1, 2], "binary file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit_bytes(d, "b.dat", &[0, 1, 2, 3], "feat changes the file");
+    git(d, &["checkout", "-q", "main"]);
+    commit_bytes(d, "b.dat", &[0, 1, 2, 4], "main changes the file");
+    assert_eq!(found(d), vec![]);
+}
+
+#[test]
+fn finds_a_binary_change_that_main_has() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit_bytes(d, "b.dat", &[0, 1, 2], "binary file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit_bytes(d, "b.dat", &[0, 1, 2, 3], "feat changes the file");
+    git(d, &["checkout", "-q", "main"]);
+    commit(d, "other.txt", "other\n", "other");
+    git(d, &["cherry-pick", "feat"]);
+    assert_eq!(found(d), vec![pair("feat", "rebased")]);
+}
+
+#[test]
+fn does_not_list_the_base_branch() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "integration"]);
+    commit(d, "i.txt", "i\n", "integration work");
+    git(d, &["branch", "old"]);
+    git(d, &["checkout", "-q", "main"]);
+    let out = pare(d, &["--base", "integration"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    // `old` is merged into the base. The base itself is not a stale branch.
+    assert_eq!(lines(&out), vec!["old merged"]);
+}
+
+#[test]
+fn finds_stacked_branch_when_the_upper_branch_edits_the_next_line() {
+    let repo = new_repo();
+    let d = repo.path();
+    let file = |five: &str, six: &str| {
+        let mut lines: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+        lines[5] = six.to_owned();
+        lines.insert(5, five.to_owned());
+        lines.retain(|l| !l.is_empty());
+        lines.join("\n") + "\n"
+    };
+    commit(
+        d,
+        "f.txt",
+        &(1..=12).map(|n| format!("{n}\n")).collect::<String>(),
+        "file",
+    );
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(
+        d,
+        "f.txt",
+        &file("L", "6"),
+        "lower adds a line before line 6",
+    );
+    git(d, &["branch", "lower"]);
+    commit(d, "f.txt", &file("L", "SIX"), "upper edits line 6");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    // The later change touches the line after the added line, not the line
+    // itself, so the change of `lower` is on main.
+    assert_eq!(
+        found(d),
+        vec![pair("feat", "squashed"), pair("lower", "stacked")]
+    );
+}
+
+#[test]
+fn ignores_stacked_branch_whose_removal_the_upper_branch_replaced() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit(d, "f.txt", "1\n2\n3\n4\n5\n6\n", "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "f.txt", "1\n2\n4\n5\n6\n", "lower removes line 3");
+    git(d, &["branch", "lower"]);
+    commit(
+        d,
+        "f.txt",
+        "1\n2\nnew\n4\n5\n6\n",
+        "upper puts a line there",
+    );
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    // A later change at the place of a removal can put the line back. When
+    // that is possible, git-pare does not show the lower branch.
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
 #[test]
 fn finds_squash_that_main_reverted_later() {
     let repo = new_repo();
