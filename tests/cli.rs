@@ -960,7 +960,9 @@ fn searches_directories_for_repositories() {
         .map(|l| l.split('\t').next().unwrap())
         .collect();
     assert_eq!(repos.len(), 2, "{stdout}");
-    assert!(repos[0].ends_with("group/two") && repos[1].ends_with("one"));
+    // Path::ends_with compares whole components, so it also works with the
+    // separator of Windows.
+    assert!(Path::new(repos[0]).ends_with("group/two") && Path::new(repos[1]).ends_with("one"));
 
     let out = pare(root.path(), &["--depth", "1"]);
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
