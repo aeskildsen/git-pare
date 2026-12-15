@@ -202,6 +202,103 @@ fn ignores_stacked_branch_whose_change_the_upper_branch_removed() {
 }
 
 #[test]
+fn ignores_branch_whose_indentation_differs_from_main() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit(d, "c.yml", "a:\n  b: 1\n", "yaml");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "c.yml", "a:\n    b: 1\n", "indent with four spaces");
+    git(d, &["checkout", "-q", "main"]);
+    commit(d, "c.yml", "a:\n\tb: 1\n", "indent with a tab");
+    // The text of the line is the same, but the indentation has a meaning in
+    // YAML. The change of the branch is not on main.
+    assert_eq!(found(d), vec![]);
+}
+
+/// Commits a file with or without the executable bit. The bit goes into the
+/// index only, so the file is then written again from the index: the checkout
+/// of another branch does not stop at a file that differs in its mode.
+fn commit_mode(dir: &Path, file: &str, content: &str, executable: bool, msg: &str) {
+    std::fs::write(dir.join(file), content).unwrap();
+    git(dir, &["add", file]);
+    let flag = if executable {
+        "--chmod=+x"
+    } else {
+        "--chmod=-x"
+    };
+    git(dir, &["update-index", flag, file]);
+    git(dir, &["commit", "-q", "-m", msg]);
+    git(dir, &["checkout", "-q", "--", file]);
+}
+
+#[test]
+fn ignores_branch_whose_mode_change_main_does_not_have() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit_mode(d, "s.sh", "x\n", false, "script");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit_mode(d, "s.sh", "x\n", true, "make it executable");
+    git(d, &["checkout", "-q", "main"]);
+    commit_mode(d, "s.sh", "x\ny\n", true, "edit and make executable");
+    commit_mode(d, "s.sh", "x\ny\n", false, "remove the executable bit");
+    // main has a commit that only changes the mode of the same file, in the
+    // other direction. The branch makes the file executable; main does not.
+    assert_eq!(found(d), vec![]);
+}
+
+#[test]
+fn finds_mode_change_that_main_has() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit_mode(d, "s.sh", "x\n", false, "script");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit_mode(d, "s.sh", "x\n", true, "make it executable");
+    git(d, &["checkout", "-q", "main"]);
+    commit_mode(d, "s.sh", "x\n", true, "make it executable on main");
+    assert_eq!(found(d), vec![pair("feat", "rebased")]);
+}
+
+#[test]
+fn ignores_stacked_branch_whose_change_the_upper_branch_replaced() {
+    let repo = new_repo();
+    let d = repo.path();
+    let lines = |extra: &str| format!("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n{extra}");
+    commit(d, "f.txt", &lines(""), "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(d, "f.txt", &lines("lower\n"), "lower change");
+    git(d, &["branch", "lower"]);
+    commit(d, "f.txt", &lines("top\n"), "replace the lower change");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    // The later commit of `feat` replaces the line of `lower` in the same
+    // file. main has the new line, not the line of `lower`.
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
+#[test]
+fn finds_squash_that_main_reverted_later() {
+    let repo = new_repo();
+    let d = repo.path();
+    diverged_feature(d);
+    git(d, &["merge", "-q", "--squash", "feat"]);
+    git(d, &["commit", "-q", "-m", "squashed feat"]);
+    git(d, &["revert", "--no-edit", "HEAD"]);
+    // By design: the change was on main, and a later change on main
+    // reverted it. A revert is a change like any other change.
+    assert_eq!(found(d), vec![pair("feat", "squashed")]);
+}
+
+#[test]
+fn finds_branch_without_commits_of_its_own() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["branch", "wip"]);
+    // As `git branch --merged` does: the tip is on main.
+    assert_eq!(found(d), vec![pair("wip", "merged")]);
+}
+
+#[test]
 fn finds_squash_on_remote_when_local_main_is_behind() {
     let upstream = new_repo();
     let up = upstream.path();
