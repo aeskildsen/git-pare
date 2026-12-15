@@ -33,7 +33,8 @@ prepare_clone() {
   # A --single-branch clone has no origin/HEAD; a normal clone has one, and
   # git-pare uses it to find the default branch.
   g symbolic-ref "refs/remotes/origin/HEAD" "refs/remotes/origin/$branch"
-  g for-each-ref --format='delete %(refname)' refs/heads/$branch_prefix/ | g update-ref --stdin
+  # Both scripts share the clones, so each one removes the branches of the other.
+  g for-each-ref --format='delete %(refname)' refs/heads/bench/ refs/heads/cmp/ | g update-ref --stdin
 }
 
 # A commit about $1 commits below the tip, on the first-parent line. It must
