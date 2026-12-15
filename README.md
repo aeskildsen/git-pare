@@ -2,11 +2,11 @@
 
 > Note: Alpha-stage software
 
-git-pare finds local git branches whose changes are already on the default branch. It finds a branch after a merge, a rebase, or a squash merge, and the lower branches of a stack after a squash merge of the top branch. With `--delete`, it deletes these branches.
+git-pare cleans up the stale branches in all your repositories at once. Point it at a folder such as `~/src`. It finds the repositories below it, and shows the local branches whose changes are already on the default branch. With `--delete`, it deletes them.
 
-`git branch --merged` finds only true merges. When a forge squash-merges a pull request, the branch stays in its list. git-pare finds that remote branch too.
+`git branch --merged` finds only true merges. When a forge squash-merges or rebase-merges a pull request, the branch stays in its list. git-pare also finds a branch after a rebase or a squash merge, and the lower branches of a stack after a squash merge of the top branch. It does not need an upstream branch, and it can also check the branches on the remote `origin`.
 
-Note that git-pare does *not* check whether changes made in the branches it finds survive unchanged in later commits.
+git-pare shows branches and changes nothing until you add `--delete`. It never deletes the default branch, `main`, `master`, `trunk` or `develop`. It does not delete a branch that is checked out, unless you add `--switch` and the worktree has no uncommitted change. See [What git-pare never deletes](#what-git-pare-never-deletes).
 
 ```console
 $ git pare ~/src
@@ -46,7 +46,9 @@ Raise an issue if you would like prebuilt binaries for git-pare.
 
 `git pare --version` shows the installed version.
 
-`git pare --help` opens a manual page, and git needs the page for this. The Nix package installs it. After `cargo install`, install the page by hand: `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, `git pare -h` shows the help text, and `git-pare --help` always works. [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
+[CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
+
+`git pare --help` opens a manual page, and git needs the page for this. The Nix package installs it. After `cargo install`, install the page by hand: `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, `git pare -h` shows the help text, and `git-pare --help` always works.
 
 ## Use
 
@@ -147,6 +149,45 @@ git-pare does four checks, in this sequence:
 A patch-id is a hash of a change. It includes the file mode and the exact lines, also whitespace, because the indentation has a meaning in some files. It does not include line numbers. Thus, a change keeps its patch-id when it moves to a different parent commit. git-pare calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
 
 git-pare can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. git-pare does not show a branch that has a change that is not on the default branch.
+
+## What git-pare never deletes
+
+- A branch whose changes are not on the default branch. The checks prove that a change is there. If they cannot prove it, git-pare does not show the branch. Because of this, git-pare can miss a stale branch (for example, after a conflict fix in the squash commit), but it must not show a branch with work that is not on the default branch. The tests have a case for each way that this can fail, for example a different indentation, a different file mode, and a later commit that replaced a change.
+- The default branch, `main`, `master`, `trunk` and `develop`, local and on the remote. Use `--protect` and `--unprotect` to change this. See [Protected branches](#protected-branches).
+- A branch that is checked out in a worktree, or that a rebase or a bisect works on. With `--switch`, git-pare can switch away from a clean worktree first.
+- A branch on the remote that someone pushed to after your last fetch.
+
+git-pare shows the last commit of each branch that it deletes, so you can restore it.
+
+### What git-pare does not check
+
+git-pare does not check whether a change is still there after later commits on the default branch. If a squash merge was reverted on the default branch, the branch is still stale: its change was on the default branch, and the revert is a later change like any other. The same is true if a later commit rewrote the change, for example in a translation. The branch is in the history of the default branch, and you can restore it from the commit that git-pare shows.
+
+## Compared with git-trim
+
+[git-trim](https://github.com/foriequal0/git-trim) solves the same problem for one repository, with an interactive prompt. In December 2026, the differences are:
+
+| | git-pare | git-trim |
+|---|---|---|
+| Repositories | A whole folder tree in one run, in parallel | One repository |
+| Which branches | Every local branch, with no upstream needed | Built around branches that have an upstream |
+| Default action | Shows the branches; `--delete` deletes | Deletes after a question; `--dry-run` shows |
+| Checked-out branch | `--switch` can switch away and delete it | Keeps it |
+| Several base branches (git-flow), fork workflows, stray branches | No: one default branch, and the remote `origin` | Yes |
+| Scripting | Tab-separated output in a pipe | Interactive |
+| Build | Pure Rust (`gix`), no OpenSSL | `git2`, needs OpenSSL to build on Unix |
+
+Use git-trim for git-flow with several base branches or for a fork workflow. Use git-pare to clean up many repositories at once, or when the branches have no upstream.
+
+## How git-pare is made
+
+The maintainer of git-pare does not write Rust. Claude Code (Anthropic's AI coding tool) writes the code. The maintainer decides what the tool does, tests it on real repositories, and reads the behaviour and the tests more than the source. A tool that deletes branches needs more than trust in its author, so these checks are in the repository:
+
+- Integration tests that make scratch repositories with the git CLI. `AGENTS.md` requires a test for a branch that git-pare must not find, with each change to the detection.
+- A benchmark (`bench/run.sh`) that checks the result of four kinds of test branch (merged, rebased, squashed and open) on real repositories, and measures the time. See [DEVELOPING.md](DEVELOPING.md).
+- Read-only behaviour by default, protected branches, and the printed commit of each deleted branch.
+
+If git-pare shows or deletes a branch whose work is not on the default branch, that is a bug. Please raise an issue with the commands that make it happen.
 
 ## Speed
 
