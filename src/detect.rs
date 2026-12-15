@@ -64,8 +64,12 @@ type Paths = Rc<BTreeSet<Vec<u8>>>;
 
 /// Lines of context before and after each hunk that go into a patch-id, as
 /// in a unified diff. Without context, two small changes in different places
-/// of a file could get the same id.
+/// of a file could get the same id. A hunk in a repeated place gets more
+/// context (see [`context_for`]).
 const CONTEXT: u32 = 3;
+
+/// Wider context for a hunk whose place is not clear with [`CONTEXT`] lines.
+const WIDER_CONTEXT: [u32; 4] = [6, 12, 24, 48];
 
 /// git treats a file as binary if its first 8000 bytes contain a NUL byte.
 const BINARY_PROBE: usize = 8000;
@@ -439,7 +443,8 @@ impl Detector {
     /// object ids.
     ///
     /// An empty diff matches every other empty diff, so it proves nothing and
-    /// gives `None`.
+    /// gives `None`. A diff with a change in a place that the file repeats gives
+    /// `None` too (see `PatchHasher::text_diff`).
     fn diff_patch_id(&self, diff: &[FileChange]) -> Result<Option<PatchId>> {
         if diff.is_empty() {
             return Ok(None);
@@ -452,7 +457,11 @@ impl Detector {
             let old = self.blob(change.old)?;
             let new = self.blob(change.new)?;
             match (old, new) {
-                (Blob::Text(old), Blob::Text(new)) => h.text_diff(&old, &new),
+                (Blob::Text(old), Blob::Text(new)) => {
+                    if !h.text_diff(&old, &new) {
+                        return Ok(None);
+                    }
+                }
                 (old, new) => {
                     h.bytes(b"old", old.opaque_id());
                     h.bytes(b"new", new.opaque_id());
@@ -489,6 +498,37 @@ fn hunks(old: &[u8], new: &[u8]) -> Vec<(Range<u32>, Range<u32>)> {
         .hunks()
         .map(|h| (h.before, h.after))
         .collect()
+}
+
+/// The number of context lines to hash around a hunk. It is [`CONTEXT`] if
+/// the removed lines and that context occur once in the old file. If they
+/// occur more than once (a snapshot file or a run of closing braces), the same
+/// change in another place would have the same patch-id. Then the context
+/// grows, step by step, until the place is clear. `None` if it is not clear
+/// with the widest context. A hunk at the start or at the end of the file has
+/// fewer context lines, and its place is clear.
+fn context_for<T: PartialEq>(old: &[T], hunk: &Range<u32>) -> Option<u32> {
+    let (start, end) = (hunk.start as usize, hunk.end as usize);
+    for context in std::iter::once(CONTEXT).chain(WIDER_CONTEXT) {
+        let lines = context as usize;
+        if start < lines || end + lines > old.len() {
+            return Some(context);
+        }
+        let window = &old[start - lines..end + lines];
+        let mut found = 0;
+        for part in old.windows(window.len()) {
+            if part == window {
+                found += 1;
+                if found > 1 {
+                    break;
+                }
+            }
+        }
+        if found <= 1 {
+            return Some(context);
+        }
+    }
+    None
 }
 
 /// One side of a file change, ready to hash.
@@ -537,14 +577,21 @@ impl PatchHasher {
         self.bytes(tag, line);
     }
 
-    fn text_diff(&mut self, old: &[u8], new: &[u8]) {
+    /// Hashes the line diff of two versions of a file. Returns false if the
+    /// place of a change is not clear: the lines around it occur more than
+    /// once in the old file. The same change in another place of that file
+    /// would then give the same hash, so the diff must not get a patch-id.
+    fn text_diff(&mut self, old: &[u8], new: &[u8]) -> bool {
         let input = InternedInput::new(byte_lines(old), byte_lines(new));
         let diff = Diff::compute(Algorithm::Histogram, &input);
         let old_lines = &input.before;
         let new_lines = &input.after;
         for hunk in diff.hunks() {
-            let before = hunk.before.start.saturating_sub(CONTEXT)..hunk.before.start;
-            let after = hunk.before.end..(hunk.before.end + CONTEXT).min(old_lines.len() as u32);
+            let Some(context) = context_for(old_lines, &hunk.before) else {
+                return false;
+            };
+            let before = hunk.before.start.saturating_sub(context)..hunk.before.start;
+            let after = hunk.before.end..(hunk.before.end + context).min(old_lines.len() as u32);
             self.bytes(b"hunk", b"");
             for i in before {
                 self.line(b" ", input.interner[old_lines[i as usize]]);
@@ -559,6 +606,7 @@ impl PatchHasher {
                 self.line(b" ", input.interner[old_lines[i as usize]]);
             }
         }
+        true
     }
 
     fn finish(&self) -> PatchId {

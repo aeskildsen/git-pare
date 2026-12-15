@@ -148,7 +148,7 @@ git-pare does four checks, in this sequence:
 
 A patch-id is a hash of a change. It includes the file mode and the exact lines, also whitespace, because the indentation has a meaning in some files. It does not include line numbers. Thus, a change keeps its patch-id when it moves to a different parent commit. git-pare calculates its own patch-ids. They are not the same as the ids of `git patch-id`.
 
-git-pare can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. git-pare does not show a branch that has a change that is not on the default branch.
+git-pare can miss a stale branch. For example, if a person fixed a conflict in the squash commit, the patch-ids are different. If the lines around a change are the same at another place of the file, git-pare uses more context lines (up to 48). If the place is still not clear, the change has no patch-id, because it could be at the other place. git-pare does not show a branch that has a change that is not on the default branch.
 
 ## What git-pare never deletes
 

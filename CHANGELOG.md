@@ -18,6 +18,7 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ### Fixed
 
+- The same change in another place of a file with repeated lines (for example runs of `}`) had the same patch-id, so git-pare could show a branch whose change was in a different place on the default branch. git-pare now uses more context lines (up to 48) for a change in a place that the file repeats. If the place is still not clear, the change has no patch-id, and git-pare does not show the branch.
 - `--remotes --delete` deleted a branch on the remote when only the local default branch contained it, for example after a merge that was not pushed. The remote branch could be the only published copy of the work. A branch on the remote is now compared with `origin/<default>` only.
 - A delete that failed in a repository (for example because of a lock file) hid the branches that git-pare had already deleted, with their restore commits, and stopped the other deletes. git-pare now reports each deleted branch, shows the error for the failed one, and goes on.
 - git-pare deleted a local branch that got a new commit after the check. The delete now needs the commit that the check found.

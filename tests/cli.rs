@@ -318,6 +318,69 @@ fn finds_stacked_branch_when_the_upper_branch_edits_elsewhere_in_the_file() {
     );
 }
 
+/// A file with three runs of closing braces, and a line inserted in one of
+/// them. `at` is the number of the run (0 to 2); the line goes after three
+/// braces of the run.
+fn braces_with_line_in_run(at: Option<usize>) -> String {
+    let runs = [6, 8, 6];
+    let mut lines = Vec::new();
+    for (i, n) in runs.iter().enumerate() {
+        for k in 0..*n {
+            lines.push("}".to_owned());
+            if at == Some(i) && k == 2 {
+                lines.push("return X;".to_owned());
+            }
+        }
+        lines.push(format!("mark{i}"));
+    }
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn ignores_the_same_change_in_another_place_of_a_repetitive_file() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit(d, "f.txt", &braces_with_line_in_run(None), "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(
+        d,
+        "f.txt",
+        &braces_with_line_in_run(Some(2)),
+        "line in the last run",
+    );
+    git(d, &["checkout", "-q", "main"]);
+    commit(
+        d,
+        "f.txt",
+        &braces_with_line_in_run(Some(0)),
+        "line in the first run",
+    );
+    // The line and the three lines around it are the same in both commits,
+    // but the change is in another place. The change of `feat` is not on
+    // main.
+    assert_eq!(found(d), vec![]);
+}
+
+#[test]
+fn finds_a_cherry_pick_in_a_repetitive_file() {
+    let repo = new_repo();
+    let d = repo.path();
+    commit(d, "f.txt", &braces_with_line_in_run(None), "file");
+    git(d, &["checkout", "-q", "-b", "feat"]);
+    commit(
+        d,
+        "f.txt",
+        &braces_with_line_in_run(Some(2)),
+        "line in the last run",
+    );
+    git(d, &["checkout", "-q", "main"]);
+    commit(d, "other.txt", "other\n", "other");
+    git(d, &["cherry-pick", "feat"]);
+    // The lines around the change are not unique, so git-pare uses more
+    // context to know the place. The same place gives the same result.
+    assert_eq!(found(d), vec![pair("feat", "rebased")]);
+}
+
 #[test]
 fn finds_squash_that_main_reverted_later() {
     let repo = new_repo();
