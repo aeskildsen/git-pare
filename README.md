@@ -179,13 +179,15 @@ git-pare does not check whether a change is still there after later commits on t
 
 Use git-trim for git-flow with several base branches or for a fork workflow. Use git-pare to clean up many repositories at once, or when the branches have no upstream.
 
-## How git-pare is made
+## AI usage in the development of git-pare
 
-The maintainer of git-pare does not write Rust. Claude Code (Anthropic's AI coding tool) writes the code. The maintainer decides what the tool does, tests it on real repositories, and reads the behaviour and the tests more than the source. A tool that deletes branches needs more than trust in its author, so these checks are in the repository:
+The source code for git-pare is primarily written by AI agents. To ensure consistent performance, the following mechanisms are in place:
 
-- Integration tests that make scratch repositories with the git CLI. `AGENTS.md` requires a test for a branch that git-pare must not find, with each change to the detection.
-- A benchmark (`bench/run.sh`) that checks the result of four kinds of test branch (merged, rebased, squashed and open) on real repositories, and measures the time. See [DEVELOPING.md](DEVELOPING.md).
-- Read-only behaviour by default, protected branches, and the printed commit of each deleted branch.
+- A battery of integration tests that make scratch repositories with the git CLI.
+- A benchmark (`bench/run.sh`) that checks the result of four kinds of test branch (merged, rebased, squashed and open) on real FOSS project repositories, and measures the time. See [DEVELOPING.md](DEVELOPING.md).
+- Read-only behaviour is the default.
+- Branches with certain names are protected.
+- The commit of each deleted branch is printed.
 
 If git-pare shows or deletes a branch whose work is not on the default branch, that is a bug. Please raise an issue with the commands that make it happen.
 
