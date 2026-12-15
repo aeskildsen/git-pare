@@ -649,7 +649,12 @@ fn stop_rebase_of_feature(dir: &Path) {
     git_with(
         dir,
         &["rebase", "-i", "main~1"],
-        &[("GIT_SEQUENCE_EDITOR", "sed -i s/^pick/edit/")],
+        &[
+            // A suffix after -i works with GNU sed and with BSD sed.
+            ("GIT_SEQUENCE_EDITOR", "sed -i.bak s/^pick/edit/"),
+            // No editor can open and wait for input.
+            ("GIT_EDITOR", "true"),
+        ],
     );
 }
 
