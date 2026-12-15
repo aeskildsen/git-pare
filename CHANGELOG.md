@@ -18,6 +18,7 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ### Fixed
 
+- `--remotes --delete` deleted a branch on the remote when only the local default branch contained it, for example after a merge that was not pushed. The remote branch could be the only published copy of the work. A branch on the remote is now compared with `origin/<default>` only.
 - A delete that failed in a repository (for example because of a lock file) hid the branches that git-pare had already deleted, with their restore commits, and stopped the other deletes. git-pare now reports each deleted branch, shows the error for the failed one, and goes on.
 - git-pare deleted a local branch that got a new commit after the check. The delete now needs the commit that the check found.
 - git-pare deleted a branch while a rebase or a bisect worked on it, because HEAD is a commit then. git-pare now keeps such a branch, also in a linked worktree.

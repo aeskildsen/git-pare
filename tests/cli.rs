@@ -809,6 +809,31 @@ fn failed_delete_does_not_hide_the_other_deletes() {
     assert_eq!(branches(d), vec!["b2", "main"]);
 }
 
+#[test]
+fn remotes_keeps_branch_that_only_the_local_base_contains() {
+    let upstream = TempDir::new().unwrap();
+    let up = upstream.path();
+    git(up, &["init", "-q", "--bare", "-b", "main"]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
+    commit(cl, "base.txt", "base\n", "base");
+    git(cl, &["push", "-q", "origin", "main"]);
+    git(cl, &["checkout", "-q", "-b", "feat"]);
+    commit(cl, "a.txt", "a\n", "feature work");
+    git(cl, &["push", "-q", "origin", "feat"]);
+    git(cl, &["checkout", "-q", "main"]);
+    // The merge is local. Nobody pushed it, so origin/main does not have it.
+    git(cl, &["merge", "-q", "--no-ff", "-m", "merge", "feat"]);
+    git(cl, &["fetch", "-q"]);
+
+    let out = pare(cl, &["--remotes", "--delete"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(branches(up), vec!["feat", "main"]);
+    // The local branch is merged, so it can go.
+    assert_eq!(branches(cl), vec!["main"]);
+}
+
 fn lines(out: &Output) -> Vec<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

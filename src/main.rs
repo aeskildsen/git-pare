@@ -357,7 +357,11 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         })
         .flatten()
         .collect();
-    let bases = drop_redundant_bases(&repo, bases)?;
+    // A branch on the remote is compared with the remote copy of the base
+    // only. The local base can have a merge that nobody pushed, and the remote
+    // branch can then be the only published copy of the work.
+    let remote_bases: Vec<Base> = bases.iter().filter(|b| !b.local).cloned().collect();
+    let local_bases = drop_redundant_bases(&repo, bases)?;
     let mut checked_out = checked_out_branches(&repo)?;
     let head = head_branch(&repo)?;
     candidates.retain(|c| !skip.contains(&c.name));
@@ -377,14 +381,21 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     // The tips of rebased and squashed branches, each with the base that
     // contains it. A merged branch is not necessary here: a branch below it
     // is also merged.
-    let mut uppers = Vec::new();
+    // The upper branches of the local and of the remote branches are kept
+    // apart, because they have different bases.
+    let mut uppers = [Vec::new(), Vec::new()];
     for c in &candidates {
         let mut how = None;
-        for base in &bases {
+        let bases = if c.remote {
+            &remote_bases
+        } else {
+            &local_bases
+        };
+        for base in bases {
             how = detector.classify(c.tip, base.oid)?;
             if how.is_some() {
                 if how != Some(How::Merged) {
-                    uppers.push((c.tip, base.oid));
+                    uppers[usize::from(c.remote)].push((c.tip, base.oid));
                 }
                 break;
             }
@@ -396,7 +407,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         if how.is_some() {
             continue;
         }
-        for &(upper, base) in &uppers {
+        for &(upper, base) in &uppers[usize::from(c.remote)] {
             if detector.stacked(c.tip, upper, base)? {
                 *how = Some(How::Stacked);
                 break;
@@ -640,6 +651,7 @@ fn delete_on_remote(
     Ok(outcome)
 }
 
+#[derive(Clone)]
 struct Base {
     name: String,
     oid: ObjectId,
@@ -669,12 +681,17 @@ fn bases(repo: &gix::Repository, explicit: Option<&str>) -> Result<Vec<Base>> {
     };
 
     if let Some(name) = explicit {
-        return match find(name, true)? {
+        // The local branch and its remote copy, as for the default branch.
+        let both: Vec<Base> = [find(name, true)?, find(&format!("{REMOTE}/{name}"), false)?]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !both.is_empty() {
+            return Ok(both);
+        }
+        return match find(name, false)? {
             Some(b) => Ok(vec![b]),
-            None => match find(name, false)? {
-                Some(b) => Ok(vec![b]),
-                None => bail!("no branch {name}"),
-            },
+            None => bail!("no branch {name}"),
         };
     }
 
