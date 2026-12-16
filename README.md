@@ -8,6 +8,8 @@ git-pare cleans up the stale branches in all your repositories at once. Point it
 
 git-pare shows branches and changes nothing until you add `--delete`. It never deletes the default branch, `main`, `master`, `trunk` or `develop`. It does not delete a branch that is checked out, unless you add `--switch` and the worktree has no uncommitted change. See [What git-pare never deletes](#what-git-pare-never-deletes).
 
+![git-pare lists the stale branches of a repository and deletes them](demo/basic.gif)
+
 ```console
 $ git pare ~/src
 engine  ~/src/engine
@@ -59,6 +61,8 @@ git pare [OPTIONS] [PATHS]...
 Each path is a repository or a directory. git-pare searches a directory for repositories, to a depth of 2 levels. The default path is the current directory.
 
 git-pare reads only the local refs. Use `--fetch`, or run `git fetch` before git-pare, to get the latest state of the remote.
+
+![git-pare over a folder of repositories, with --fetch --remotes, and --delete --switch](demo/advanced.gif)
 
 | Option | Function |
 |---|---|

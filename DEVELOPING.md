@@ -51,3 +51,14 @@ PARE=path/to/other/git-pare BENCH_LABEL=other nix develop -c bench/run.sh
 ```
 
 The first run downloads approximately 1.5 GB into `$XDG_CACHE_HOME/trim-bench`. Each run writes a TSV file into `results/` in that directory. The header of the script lists all settings.
+
+## Demo recordings
+
+`demo/basic.gif` and `demo/advanced.gif` in the README are recordings of the real program. [VHS](https://github.com/charmbracelet/vhs) makes them from `demo/basic.tape` and `demo/advanced.tape`. `demo/setup.sh` makes the repositories that the recordings use, in `/tmp/git-pare-demo`, with only git.
+
+```sh
+nix develop -c just demo
+```
+
+Run it again after a change to the output of git-pare, and commit the new GIFs. The commit dates are relative to the time of the run, so the ages are the same each time, but the ids of the deleted commits change, and so do the bytes of the GIFs. VHS needs ttyd and ffmpeg; the Nix dev shell has them.
+

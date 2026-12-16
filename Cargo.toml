@@ -9,6 +9,8 @@ repository = "https://github.com/aeskildsen/trim"
 readme = "README.md"
 keywords = ["git", "branch", "cli", "squash"]
 categories = ["command-line-utilities", "development-tools"]
+# The recordings are for the README on GitHub; the crate does not need them.
+exclude = ["demo/*.gif", "bench/"]
 
 [dependencies]
 anyhow = "1.0.105"

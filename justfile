@@ -12,6 +12,12 @@ default:
 # Fast check: the tests (they are fast, so check runs test)
 check: test
 
+# Record the demo GIFs again from demo/*.tape. It runs the release build.
+demo:
+    cargo build --release
+    vhs demo/basic.tape
+    vhs demo/advanced.tape
+
 # Create a local release tag with just release x.y.z
 release $VERSION:
     #!/usr/bin/env bash
