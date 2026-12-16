@@ -81,7 +81,7 @@ make_branches() {
   echo -e "$branch_prefix/d$depth-squashed\tsquashed"
 
   gi read-tree "$x"
-  blob=$({ g cat-file blob "$x:$first"; printf '\ntrim bench change\n'; } | g hash-object -w --stdin)
+  blob=$({ g cat-file blob "$x:$first"; printf '\ngit-pare bench change\n'; } | g hash-object -w --stdin)
   gi update-index --cacheinfo "$mode,$blob,$first"
   t=$(gi write-tree)
   c1=$(g commit-tree "$t" -p "$parent" -m "bench: $x with one more line")

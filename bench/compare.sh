@@ -67,7 +67,7 @@ export LC_ALL=C
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-cache=${BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/trim-bench}
+cache=${BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/git-pare-bench}
 samples=${COMPARE_SAMPLES:-40}
 max_depth=${COMPARE_MAX_DEPTH:-1500}
 

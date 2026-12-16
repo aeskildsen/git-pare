@@ -24,10 +24,13 @@
 #   BENCH_LABEL   name of the measured build in the results (default: the
 #                 short commit of this checkout)
 #   BENCH_CACHE   folder for the clones and results
-#                 (default: $XDG_CACHE_HOME/trim-bench)
+#                 (default: $XDG_CACHE_HOME/git-pare-bench)
 #   BENCH_DEPTHS  depths for the test branches (default: 10 100 1000 10000)
 #   BENCH_GRAPHS  commit-graph variants (default: split single none)
 #   BENCH_RUNS    timed runs per case, after one warm-up run (default: 3)
+#   GIT_TRIM      the git-trim command. If it is set, the script times git-trim
+#                 with --dry-run on the same clone too, for the same branches
+#                 (the path of the binary: `nix run` adds its own start time)
 
 set -euo pipefail
 # printf reads numbers in the locale format; some locales use a decimal comma.
@@ -35,7 +38,7 @@ export LC_ALL=C
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
-cache=${BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/trim-bench}
+cache=${BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/git-pare-bench}
 read -r -a depths <<<"${BENCH_DEPTHS:-10 100 1000 10000}"
 read -r -a graphs <<<"${BENCH_GRAPHS:-split single none}"
 runs=${BENCH_RUNS:-3}
@@ -54,7 +57,7 @@ source "$here/lib.sh"
 mkdir -p "$cache/results"
 stamp=$(date +%Y-%m-%dT%H%M)
 results=$cache/results/$stamp-$label.tsv
-printf 'label\trepo\tcommits\tgraph\tmean_s\tstddev_s\tpeak_mib\tcorrect\tcases\n' >"$results"
+printf 'label\trepo\tcommits\tgraph\tmean_s\tstddev_s\tpeak_mib\tcorrect\tcases\ttrim_s\ttrim_mib\n' >"$results"
 summary=()
 
 
@@ -139,10 +142,28 @@ while IFS=$'\t' read -r name url branch pin; do
           $col["memory_peak_resident_mean"] / 1048576
       }' "$csv")
     rm -f "$csv"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$name" "$commits" "$graph" \
-      "$mean" "$stddev" "$mem" "$correct" "$total" >>"$results"
+    # git-trim, on the same clone and the same branches. It needs the folder
+    # as its working directory, so a shell runs it (a few ms are added).
+    tmean=- tmem=-
+    if [[ -n ${GIT_TRIM:-} ]]; then
+      csv=$(mktemp)
+      hyperfine --shell=bash --style=none --warmup 1 --runs "$runs" --export-csv "$csv" \
+        "cd '$repo' && $GIT_TRIM --no-update --dry-run --no-confirm --bases '$branch' --delete local" \
+        >/dev/null
+      read -r tmean tmem < <(awk -F, '
+        NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+        {
+          scale = ($col["time_wall_clock_unit"] == "ms") ? 0.001 : 1
+          printf "%.3f %.0f\n", $col["time_wall_clock_mean"] * scale,
+            $col["memory_peak_resident_mean"] / 1048576
+        }' "$csv")
+      rm -f "$csv"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$name" "$commits" "$graph" \
+      "$mean" "$stddev" "$mem" "$correct" "$total" "$tmean" "$tmem" >>"$results"
     line=$(printf '%-14s %7d commits  %-7s %8.3f s ± %6.3f  %5d MiB  %2d/%-2d correct' \
       "$name" "$commits" "$graph" "$mean" "$stddev" "$mem" "$correct" "$total")
+    [[ $tmean != - ]] && line+=$(printf '   git-trim %8.3f s %5d MiB' "$tmean" "$tmem")
     echo "   $line"
     summary+=("$line")
   done

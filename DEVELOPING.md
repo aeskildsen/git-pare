@@ -31,7 +31,7 @@ git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the
 
 ## Benchmark
 
-`bench/run.sh` measures the speed and the correctness of git-pare. It uses public repositories at fixed commits. `bench/repos.tsv` lists them: ripgrep, the Home Assistant frontend and core, and SuperCollider.
+`bench/run.sh` measures the speed and the correctness of git-pare. It uses public repositories at fixed commits. `bench/repos.tsv` lists them: ripgrep, the Home Assistant frontend and core, SuperCollider and the Linux kernel (1.5 million commits).
 
 In each repository, the script makes test branches from real commits. The commits are 10, 100, 1,000 and 10,000 commits below the tip. For each commit, the script makes four branches:
 
@@ -50,7 +50,7 @@ nix develop -c bench/run.sh ripgrep          # one repository
 PARE=path/to/other/git-pare BENCH_LABEL=other nix develop -c bench/run.sh
 ```
 
-The first run downloads approximately 1.5 GB into `$XDG_CACHE_HOME/trim-bench`. Each run writes a TSV file into `results/` in that directory. The header of the script lists all settings.
+The first run downloads approximately 5 GB (the kernel is 3.6 GB of it) into `$XDG_CACHE_HOME/git-pare-bench`. Each run writes a TSV file into `results/` in that directory. The header of the script lists all settings.
 
 ### Check against git and git-trim
 
