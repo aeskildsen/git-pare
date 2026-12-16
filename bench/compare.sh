@@ -33,7 +33,8 @@
 #   BUILD     the oracle does not agree with the way that the branch was built.
 #   KIND      both find the branch, with a different result.
 #   STRICT    a `ws` branch that git-pare does not find, or a branch that the
-#             list of fixed cases records as `conservative` (both expected).
+#             list of fixed cases records as `conservative` or `coincidence`
+#             (all expected).
 #
 #   TRIM      git-trim (the third opinion, see below) does not agree with git.
 #   GOLDEN    git-pare differs from bench/golden.tsv.
@@ -225,7 +226,7 @@ while IFS=$'\t' read -r name url branch pin; do
         class=MISS
       fi
     elif [[ $kind != ws && $ora != "$built" ]]; then
-      class=BUILD
+      if [[ ${pbasis[$name/$x/$kind]:-} == coincidence ]]; then class=STRICT; else class=BUILD; fi
     elif [[ $got != "$ora" ]]; then
       class=KIND
     fi
@@ -235,9 +236,13 @@ while IFS=$'\t' read -r name url branch pin; do
     if [[ $kind == ws ]]; then
       expected=none
       if [[ $ora != none ]]; then basis=strict; elif [[ $class == agree ]]; then basis=agree; fi
-    elif [[ $class == MISS || ( $class == STRICT && $kind != ws ) ]]; then
+    elif [[ $class == MISS || ( $class == STRICT && $kind != ws && $got == none ) ]]; then
       expected=none
       basis=conservative
+    elif [[ $class == BUILD || ( $class == STRICT && $kind != ws ) ]]; then
+      # The history has the change in another form too, so git says another kind.
+      expected=$ora
+      basis=coincidence
     elif [[ $class == agree ]]; then
       basis=agree
     fi
