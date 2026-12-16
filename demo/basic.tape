@@ -4,8 +4,8 @@ Output demo/basic.gif
 
 Set Shell bash
 Set FontSize 18
-Set Width 1100
-Set Height 560
+Set Width 700
+Set Height 520
 Set Padding 20
 Set TypingSpeed 60ms
 Set Theme "Catppuccin Mocha"
