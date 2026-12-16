@@ -32,15 +32,34 @@
 #   MISS      git-pare does not find a branch that the oracle finds.
 #   BUILD     the oracle does not agree with the way that the branch was built.
 #   KIND      both find the branch, with a different result.
-#   STRICT    a `ws` branch that git-pare does not find (expected).
+#   STRICT    a `ws` branch that git-pare does not find, or a branch that the
+#             list of fixed cases records as `conservative` (both expected).
 #
-# The exit status is 1 if there is a DANGER, a MISS or a BUILD case.
+#   TRIM      git-trim (the third opinion, see below) does not agree with git.
+#   GOLDEN    git-pare differs from bench/golden.tsv.
+#
+# The exit status is 1 if there is a DANGER, a MISS, a BUILD or a GOLDEN case.
+#
+# git-trim is a separate program with its own idea of "merged". Set GIT_TRIM
+# to its command (for example "nix run nixpkgs#git-trim --") and the script asks
+# it too, with --dry-run, so that it changes nothing. It ignores whitespace as
+# git cherry does.
+#
+# bench/golden.tsv lists the cases whose result is fixed and does not depend
+# on git-pare: the way the branch was built, git, and git-trim agree on it.
+# git-pare must give that result. A case where git-pare is stricter than both
+# (whitespace) or does not show a branch because its place is not clear is in
+# the list too, with its reason. GOLDEN=write makes the list from this run; it
+# needs GIT_TRIM and a run without DANGER, MISS, BUILD or TRIM cases, except
+# the two that the list records as `conservative`.
 #
 # Environment (the settings of run.sh also apply, see there):
 #   COMPARE_SAMPLES    commits for each repository (default: 40)
 #   COMPARE_MAX_DEPTH  the deepest commit, counted from the tip (default: 1500)
 #   PARE               the git-pare binary (default: a release build of this
 #                      checkout)
+#   GIT_TRIM           the git-trim command (default: not used)
+#   GOLDEN             "write" to write bench/golden.tsv
 
 set -euo pipefail
 export LC_ALL=C
@@ -61,7 +80,19 @@ source "$here/lib.sh"
 
 mkdir -p "$cache/results"
 results=$cache/results/compare-$(date +%Y-%m-%dT%H%M).tsv
-printf 'repo\tbranch\tcommit\tbuilt\toracle\tgit_pare\tclass\n' >"$results"
+printf 'repo\tbranch\tcommit\tbuilt\toracle\tgit_trim\tgit_pare\tclass\n' >"$results"
+golden=$here/golden.tsv
+declare -A pinned=() pbasis=()
+if [[ -f $golden ]]; then
+  while IFS=$'\t' read -r r c k e why; do
+    [[ $r == \#* || -z $r ]] && continue
+    pinned[$r/$c/$k]=$e
+    pbasis[$r/$c/$k]=$why
+  done <"$golden"
+fi
+new_golden=$(mktemp)
+printf '# repo\tcommit\tkind\texpected\tbasis\n' >"$new_golden"
+unpinned=0
 
 # The branch `ws`: the change of $2 in the first file has a space at the end
 # of each added line. Prints nothing if the commit adds no line to that file.
@@ -159,7 +190,17 @@ while IFS=$'\t' read -r name url branch pin; do
     found[$b]=$how
   done < <("$PARE" "$repo")
 
-  counts=(0 0 0 0 0 0 0)   # agree danger miss build kind strict cases
+  # git-trim lists the local branches that it would delete.
+  declare -A trims=()
+  if [[ -n ${GIT_TRIM:-} ]]; then
+    while read -r b; do
+      trims[$b]=1
+    done < <(cd "$repo" && $GIT_TRIM --no-update --dry-run --no-confirm \
+      --bases "$branch" --delete local 2>&1 |
+      awk '/^Delete merged local branches:/ { f = 1; next } /^[^ ]/ { f = 0 } f && $1 == "-" { print $2 }')
+  fi
+
+  counts=(0 0 0 0 0 0 0 0 0)   # agree danger miss build kind strict cases trim golden
   while read -r b; do
     d=${b#"$branch_prefix"/d}
     d=${d%%-*}
@@ -169,15 +210,56 @@ while IFS=$'\t' read -r name url branch pin; do
     built=$(built_as "$b")
     ora=$(oracle "$b" "$pin")
     got=${found[$b]:-none}
+    if [[ -n ${GIT_TRIM:-} ]]; then
+      if [[ -n ${trims[$b]:-} ]]; then tr=found; else tr=none; fi
+    else
+      tr=-
+    fi
     class=agree
     if [[ $got != none && $ora == none ]]; then
       class=DANGER
     elif [[ $got == none && $ora != none ]]; then
-      if [[ $kind == ws ]]; then class=STRICT; else class=MISS; fi
+      if [[ $kind == ws || ${pbasis[$name/$x/$kind]:-} == conservative ]]; then
+        class=STRICT
+      else
+        class=MISS
+      fi
     elif [[ $kind != ws && $ora != "$built" ]]; then
       class=BUILD
     elif [[ $got != "$ora" ]]; then
       class=KIND
+    fi
+    # The expected result of git-pare, and why, for the list of fixed cases.
+    basis=
+    expected=$built
+    if [[ $kind == ws ]]; then
+      expected=none
+      if [[ $ora != none ]]; then basis=strict; elif [[ $class == agree ]]; then basis=agree; fi
+    elif [[ $class == MISS || ( $class == STRICT && $kind != ws ) ]]; then
+      expected=none
+      basis=conservative
+    elif [[ $class == agree ]]; then
+      basis=agree
+    fi
+    if [[ $tr != - && -n $basis ]]; then
+      # git-trim must say the same as git: found for all but the open branch.
+      if [[ $ora == none && $tr == found ]] || [[ $ora != none && $tr == none ]]; then
+        echo "   TRIM $b (commit ${x:0:10}): git says $ora, git-trim says $tr"
+        counts[7]=$((counts[7] + 1))
+        basis=
+      fi
+    fi
+    if [[ -n $basis && $tr != - ]]; then
+      printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$x" "$kind" "$expected" "$basis" >>"$new_golden"
+    fi
+    key=$name/$x/$kind
+    if [[ -n ${pinned[$key]:-} ]]; then
+      if [[ ${pinned[$key]} != "$got" ]]; then
+        echo "   GOLDEN $b (commit ${x:0:10}): the list says ${pinned[$key]}, git-pare says $got"
+        counts[8]=$((counts[8] + 1)); bad=1
+      fi
+    else
+      unpinned=$((unpinned + 1))
     fi
     counts[6]=$((counts[6] + 1))
     case $class in
@@ -188,16 +270,26 @@ while IFS=$'\t' read -r name url branch pin; do
       KIND) counts[4]=$((counts[4] + 1)) ;;
       STRICT) counts[5]=$((counts[5] + 1)) ;;
     esac
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$b" "$x" "$built" "$ora" "$got" "$class" >>"$results"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$b" "$x" "$built" "$ora" "$tr" "$got" "$class" >>"$results"
     if [[ $class != agree && $class != STRICT ]]; then
       echo "   $class $b (commit ${x:0:10}): built $built, git says $ora, git-pare says $got"
     fi
   done < <(g for-each-ref --format='%(refname:short)' "refs/heads/$branch_prefix/")
-  unset found
-  printf '   %d cases: %d agree, %d DANGER, %d MISS, %d BUILD, %d KIND, %d STRICT (expected)\n' \
-    "${counts[6]}" "${counts[0]}" "${counts[1]}" "${counts[2]}" "${counts[3]}" "${counts[4]}" "${counts[5]}"
+  unset found trims
+  printf '   %d cases: %d agree, %d DANGER, %d MISS, %d BUILD, %d KIND, %d STRICT (expected), %d TRIM, %d GOLDEN\n' \
+    "${counts[6]}" "${counts[0]}" "${counts[1]}" "${counts[2]}" "${counts[3]}" "${counts[4]}" "${counts[5]}" \
+    "${counts[7]}" "${counts[8]}"
 done <"$here/repos.tsv"
 
 echo
+if [[ ${GOLDEN:-} == write ]]; then
+  if [[ -z ${GIT_TRIM:-} ]]; then echo "GOLDEN=write needs GIT_TRIM" >&2; exit 2; fi
+  sort -u "$new_golden" >"$golden.tmp" && { head -n1 "$new_golden"; grep -v '^#' "$golden.tmp"; } >"$golden"
+  rm -f "$golden.tmp"
+  echo "Wrote $(grep -vc '^#' "$golden") cases to bench/golden.tsv"
+elif ((unpinned > 0)); then
+  echo "$unpinned cases are not in bench/golden.tsv"
+fi
+rm -f "$new_golden"
 echo "Results: $results"
 exit $bad
