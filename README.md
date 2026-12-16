@@ -35,13 +35,13 @@ Deleted 1 branch.
 git-pare is pure Rust. You need only a Rust toolchain, version 1.95 or later.
 
 ```sh
-cargo install --locked --git https://github.com/aeskildsen/trim
+cargo install --locked --git https://github.com/aeskildsen/git-pare
 ```
 
 With Nix, use this command:
 
 ```sh
-nix profile install github:aeskildsen/trim
+nix profile install github:aeskildsen/git-pare
 ```
 
 Raise an issue if you would like prebuilt binaries for git-pare.
