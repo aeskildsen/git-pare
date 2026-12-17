@@ -1,0 +1,23 @@
+[workspace]
+members = ["cargo:."]
+
+# Config for dist (cargo-dist), which builds the release files on a tag push.
+[dist]
+# The version of dist that wrote .github/workflows/release.yml.
+cargo-dist-version = "0.34.0"
+# Release files for GitHub Releases come from GitHub Actions.
+ci = "github"
+# The installers are plain scripts: one for Linux and macOS, one for Windows.
+installers = ["shell", "powershell"]
+# Linux and macOS on x86_64 and aarch64, and Windows on x86_64.
+targets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+]
+# A pull request only plans the release. It builds nothing.
+pr-run-mode = "plan"
+# The installers do not update git-pare. A user runs the installer again.
+install-updater = false

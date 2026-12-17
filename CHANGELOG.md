@@ -4,8 +4,13 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+The release with the new name, `git-pare`.
+
 ### Added
 
+- Prebuilt binaries on GitHub Releases for Linux, macOS (x86_64 and aarch64) and Windows (x86_64), with an installer script for Linux and macOS and one for Windows.
 - The `stacked` result: a branch whose last commit is an ancestor of a rebased or squashed branch. Before, git-pare did not find the lower branches of a stack when only the top branch was squash-merged.
 - A hint on stderr when git-pare checks more than 5000 commits in a repository without a commit-graph. The README tells how to write a commit-graph.
 - `--man` writes the manual page, so that `git pare --help` works. The Nix package installs the page.

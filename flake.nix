@@ -21,6 +21,8 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
+        # nixpkgs does not support x86_64-darwin any more.
+        "aarch64-darwin"
       ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
     in

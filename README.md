@@ -32,25 +32,37 @@ Deleted 1 branch.
 
 ## Install
 
-git-pare is pure Rust. You need only a Rust toolchain, version 1.95 or later.
+The shell installer works on Linux and macOS. It puts `git-pare` in `~/.cargo/bin`:
 
 ```sh
-cargo install --locked --git https://github.com/aeskildsen/git-pare
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/aeskildsen/git-pare/releases/latest/download/git-pare-installer.sh | sh
 ```
 
-With Nix, use this command:
+On Windows, use PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/aeskildsen/git-pare/releases/latest/download/git-pare-installer.ps1 | iex"
+```
+
+The [releases page](https://github.com/aeskildsen/git-pare/releases) also has an archive for each system. The Linux binaries need glibc 2.35 or later.
+
+With a Rust toolchain (version 1.95 or later), use this command:
+
+```sh
+cargo install --locked git-pare
+```
+
+With Nix (Linux and Apple silicon), use this command:
 
 ```sh
 nix profile install github:aeskildsen/git-pare
 ```
 
-Raise an issue if you would like prebuilt binaries for git-pare.
-
 `git pare --version` shows the installed version.
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
 
-`git pare --help` opens a manual page, and git needs the page for this. The Nix package installs it. After `cargo install`, install the page by hand: `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, `git pare -h` shows the help text, and `git-pare --help` always works.
+`git pare --help` opens a manual page, and git needs the page for this. The Nix package installs it. After another way to install, install the page by hand: `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, `git pare -h` shows the help text, and `git-pare --help` always works.
 
 ## Use
 

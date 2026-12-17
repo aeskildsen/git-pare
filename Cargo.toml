@@ -1,6 +1,6 @@
 [package]
 name = "git-pare"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Find and delete git branches that are already merged, also by squash or rebase"
@@ -9,8 +9,9 @@ repository = "https://github.com/aeskildsen/git-pare"
 readme = "README.md"
 keywords = ["git", "branch", "cli", "squash"]
 categories = ["command-line-utilities", "development-tools"]
-# The recordings are for the README on GitHub; the crate does not need them.
-exclude = ["demo/*.gif", "bench/"]
+# The recordings, the benchmark and the release setup are for the repository;
+# the crate does not need them.
+exclude = ["demo/", "bench/", ".github/", ".tailor.yml", ".envrc", "dist-workspace.toml"]
 
 [dependencies]
 anyhow = "1.0.105"
