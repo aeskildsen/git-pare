@@ -1089,8 +1089,14 @@ fn scans_a_repository_once_when_a_linked_worktree_is_next_to_it() {
     assert_eq!(stderr(&out).lines().count(), 1, "{}", stderr(&out));
     assert!(stderr(&out).contains("wt-branch"), "{}", stderr(&out));
     assert_eq!(branches(&main), vec!["main", "wt-branch"]);
+    // Count the lines with the branch name in its field. The text `a1` can
+    // also be the start of a commit id.
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(stdout.matches("a1").count(), 1, "{stdout}");
+    let deleted_a1 = stdout
+        .lines()
+        .filter(|line| line.split('\t').nth(2) == Some("a1"))
+        .count();
+    assert_eq!(deleted_a1, 1, "{stdout}");
 }
 
 #[test]
@@ -1337,6 +1343,71 @@ fn no_commit_graph_hint_after_short_walk() {
     let out = pare(d, &[]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(stderr(&out), "");
+}
+
+/// A repository where main is more than 1,000 commits ahead of the point where
+/// the branches left it. Each way of getting into main is there once, and one
+/// branch is not in main.
+#[test]
+fn finds_each_kind_of_branch_when_main_is_far_ahead() {
+    let repo = new_repo();
+    let d = repo.path();
+    for (branch, file) in [
+        ("merged", "m.txt"),
+        ("rebased", "r.txt"),
+        ("squashed", "s.txt"),
+        ("open", "o.txt"),
+    ] {
+        git(d, &["checkout", "-q", "-b", branch, "main"]);
+        commit(d, file, "one\n", &format!("{branch} 1"));
+        commit(d, file, "one\ntwo\n", &format!("{branch} 2"));
+    }
+    git(d, &["checkout", "-q", "main"]);
+    many_commits(d, 1500);
+    git(d, &["reset", "-q", "--hard"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge", "merged"]);
+    git(d, &["cherry-pick", "main~1501..rebased"]);
+    git(d, &["merge", "-q", "--squash", "squashed"]);
+    git(d, &["commit", "-q", "-m", "squashed"]);
+    let mut got = found(d);
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            pair("merged", "merged"),
+            pair("rebased", "rebased"),
+            pair("squashed", "squashed")
+        ]
+    );
+}
+
+/// Like the test with two merge bases, with a long history on main.
+#[test]
+fn ignores_branch_with_two_merge_bases_when_main_is_far_ahead() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "left"]);
+    commit(d, "left.txt", "left\n", "left");
+    let left = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    git(d, &["checkout", "-q", "-b", "right", "main"]);
+    commit(d, "right.txt", "right\n", "right");
+    git(d, &["checkout", "-q", "left"]);
+    git(
+        d,
+        &["merge", "-q", "--no-ff", "-m", "left takes right", "right"],
+    );
+    git(d, &["checkout", "-q", "right"]);
+    git(
+        d,
+        &["merge", "-q", "--no-ff", "-m", "right takes left", &left],
+    );
+    commit(d, "more.txt", "more\n", "more work on right");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["reset", "-q", "--hard", "left"]);
+    git(d, &["branch", "-q", "-D", "left"]);
+    many_commits(d, 1500);
+    git(d, &["reset", "-q", "--hard"]);
+    assert_eq!(found(d), vec![]);
 }
 
 #[test]
