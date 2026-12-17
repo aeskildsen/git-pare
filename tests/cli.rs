@@ -128,6 +128,45 @@ fn ignores_unmerged_branch() {
 }
 
 #[test]
+fn ignores_branch_with_no_shared_history() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "--orphan", "other"]);
+    git(d, &["rm", "-rf", "-q", "."]);
+    commit(d, "separate.txt", "separate\n", "separate");
+    git(d, &["checkout", "-q", "main"]);
+    assert_eq!(found(d), vec![]);
+}
+
+/// Two merge commits that each merge the other's parent have two merge bases.
+/// A branch that adds a commit on top of one of them is not on the other.
+#[test]
+fn ignores_branch_when_histories_have_two_merge_bases() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "left"]);
+    commit(d, "left.txt", "left\n", "left");
+    let left = git(d, &["rev-parse", "HEAD"]).trim().to_owned();
+    git(d, &["checkout", "-q", "-b", "right", "main"]);
+    commit(d, "right.txt", "right\n", "right");
+    git(d, &["checkout", "-q", "left"]);
+    git(
+        d,
+        &["merge", "-q", "--no-ff", "-m", "left takes right", "right"],
+    );
+    git(d, &["checkout", "-q", "right"]);
+    git(
+        d,
+        &["merge", "-q", "--no-ff", "-m", "right takes left", &left],
+    );
+    commit(d, "more.txt", "more\n", "more work on right");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["reset", "-q", "--hard", "left"]);
+    git(d, &["branch", "-q", "-D", "left"]);
+    assert_eq!(found(d), vec![]);
+}
+
+#[test]
 fn ignores_partly_picked_branch() {
     let repo = new_repo();
     let d = repo.path();

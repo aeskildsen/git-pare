@@ -104,6 +104,27 @@ pub struct Detector {
     /// The number of commits that the ranges walked. A commit-graph makes
     /// each step of the walk faster.
     walked: usize,
+    /// For each base commit: the parents of every commit that it can reach.
+    /// One walk of the base history gives this. It makes the merge-base
+    /// search and the ranges cheap on a repository without a commit-graph.
+    histories: HashMap<ObjectId, Rc<History>>,
+}
+
+/// The parents of each commit in the history of a base commit.
+struct History {
+    parents: HashMap<ObjectId, Vec<ObjectId>>,
+    /// The commits in the order of the walk, newest first. A diff of a commit
+    /// finds the trees of its neighbours in the object cache, so the order
+    /// matters for the speed.
+    order: Vec<ObjectId>,
+}
+
+/// Where a branch leaves the base history.
+struct Fork {
+    merge_base: ObjectId,
+    /// The commits of the branch that are not in the base history, or `None`
+    /// if the merge-base search did not find them.
+    branch: Option<Vec<ObjectId>>,
 }
 
 impl Detector {
@@ -119,21 +140,28 @@ impl Detector {
             paths: HashMap::new(),
             stale_ranges: HashMap::new(),
             walked: 0,
+            histories: HashMap::new(),
         }
     }
 
     /// Returns how `tip` got into `base`, or `None` if its change is not there.
     pub fn classify(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<How>> {
-        let Some(merge_base) = self.repo.merge_base(tip, base)? else {
+        let Some(fork) = self.fork(tip, base)? else {
             // The histories are not related.
             return Ok(None);
         };
-        let merge_base = merge_base.detach();
+        let merge_base = fork.merge_base;
         if merge_base == tip {
             return Ok(Some(How::Merged));
         }
 
-        let branch_commits = self.range(merge_base, tip)?;
+        let branch_commits = match fork.branch {
+            Some(commits) => {
+                self.walked += commits.len();
+                commits
+            }
+            None => self.range(merge_base, tip)?,
+        };
         let net = self.tree_diff(Some(self.tree_of(merge_base)?), self.tree_of(tip)?)?;
         let net_paths: BTreeSet<Vec<u8>> = net.iter().map(|c| c.path.clone()).collect();
         let net_id = self.diff_patch_id(&net)?;
@@ -154,7 +182,7 @@ impl Detector {
         }
 
         let mut on_base = HashSet::new();
-        for oid in self.range(merge_base, base)? {
+        for oid in self.base_range(merge_base, base)? {
             let Some(paths) = self.commit_paths(oid)? else {
                 continue;
             };
@@ -293,10 +321,10 @@ impl Detector {
     /// The files that the branch at `tip` changes, compared with its merge
     /// base with `base`. `None` if the histories are not related.
     fn net_changes(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<Vec<FileChange>>> {
-        let Some(merge_base) = self.repo.merge_base(tip, base)? else {
+        let Some(fork) = self.fork(tip, base)? else {
             return Ok(None);
         };
-        let old = self.tree_of(merge_base.detach())?;
+        let old = self.tree_of(fork.merge_base)?;
         let new = self.tree_of(tip)?;
         Ok(Some(self.tree_diff(Some(old), new)?))
     }
@@ -304,6 +332,96 @@ impl Detector {
     /// The number of commits that the checks walked.
     pub fn walked(&self) -> usize {
         self.walked
+    }
+
+    /// The parents of all commits that `base` can reach. One walk builds it
+    /// for each base commit.
+    fn history(&mut self, base: ObjectId) -> Result<Rc<History>> {
+        if let Some(h) = self.histories.get(&base) {
+            return Ok(h.clone());
+        }
+        let mut history = History {
+            parents: HashMap::new(),
+            order: Vec::new(),
+        };
+        for info in self.repo.rev_walk([base]).all()? {
+            let info = info?;
+            history.order.push(info.id);
+            history
+                .parents
+                .insert(info.id, info.parent_ids.iter().copied().collect());
+        }
+        let history = Rc::new(history);
+        self.histories.insert(base, history.clone());
+        Ok(history)
+    }
+
+    /// Where the branch at `tip` leaves the history of `base`, or `None` if
+    /// the histories are not related.
+    ///
+    /// A walk from `tip` stops at the first commits that `base` can reach.
+    /// Every common ancestor is an ancestor of one of these commits. So if
+    /// there is only one, it is the merge base, and the commits that the walk
+    /// passed are the commits of the branch. With more than one, or if the
+    /// walk fails, the merge-base search of gitoxide gives the answer.
+    fn fork(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<Fork>> {
+        if let Ok(Some(fork)) = self.fork_in_history(tip, base) {
+            return Ok(Some(fork));
+        }
+        Ok(self.repo.merge_base(tip, base)?.map(|id| Fork {
+            merge_base: id.detach(),
+            branch: None,
+        }))
+    }
+
+    fn fork_in_history(&mut self, tip: ObjectId, base: ObjectId) -> Result<Option<Fork>> {
+        let history = self.history(base)?;
+        let mut leaves = HashSet::new();
+        let mut branch = Vec::new();
+        let mut seen = HashSet::new();
+        let mut todo = vec![tip];
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if history.parents.contains_key(&id) {
+                leaves.insert(id);
+                continue;
+            }
+            branch.push(id);
+            todo.extend(self.repo.find_commit(id)?.parent_ids().map(|p| p.detach()));
+        }
+        let mut leaves = leaves.into_iter();
+        match (leaves.next(), leaves.next()) {
+            (Some(merge_base), None) => Ok(Some(Fork {
+                merge_base,
+                branch: Some(branch),
+            })),
+            _ => Ok(None),
+        }
+    }
+
+    /// Commits that `base` can reach and `merge_base` cannot.
+    fn base_range(&mut self, merge_base: ObjectId, base: ObjectId) -> Result<Vec<ObjectId>> {
+        let history = self.history(base)?;
+        if !history.parents.contains_key(&merge_base) {
+            return self.range(merge_base, base);
+        }
+        let mut below = HashSet::new();
+        let mut todo = vec![merge_base];
+        while let Some(id) = todo.pop() {
+            if below.insert(id) {
+                todo.extend(history.parents[&id].iter().copied());
+            }
+        }
+        let out: Vec<ObjectId> = history
+            .order
+            .iter()
+            .filter(|id| !below.contains(*id))
+            .copied()
+            .collect();
+        self.walked += out.len();
+        Ok(out)
     }
 
     /// Commits that `to` can reach and `from` cannot.

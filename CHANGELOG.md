@@ -15,6 +15,7 @@ All important changes to git-pare are in this file. The first releases had the n
 
 - With `--delete` in a pipe, git-pare now writes tab-separated lines: `deleted`, repository, branch, result, commit to restore the branch and a note. A switch is `switched`, repository and branch. Before, the lines were free text (`Deleted <branch> in <path> (...)`).
 - git-pare says "no commits of its own" for a branch whose tip is the tip of the base, in the list and when it deletes the branch (also after `--switch`), and with `no-commits` in the pipe output.
+- git-pare is much faster in a repository without a commit-graph. It walks the history of the base branch once and keeps it in memory. Before, each branch started its own walks of the whole history. In Home Assistant core (126,000 commits), the benchmark takes 4.5 s instead of 22 s. The results do not change.
 - The program has a new name: `git-pare`. Git runs it as the subcommand `git pare`. The earlier name `trim` is taken on crates.io by another project. The environment variable of `bench/run.sh` is now `PARE`.
 - git-pare never deletes the default branch, `main`, `master`, `trunk` and `develop`, and does not show them. Before, `--base develop --delete` deleted `main`, and `--delete` deleted `develop` after a release, also on the remote with `--remotes`.
 
