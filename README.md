@@ -195,13 +195,23 @@ The source code for git-pare is primarily written by AI agents. To ensure consis
 
 If git-pare shows or deletes a branch whose work is not on the default branch, that is a bug. Please raise an issue with the commands that make it happen.
 
-## Speed
+## Performance
 
 git-pare uses gitoxide (`gix`). It checks the repositories in parallel.
 
-The time for a repository increases with the number of commits on the default branch since the oldest branch started. A repository with new branches takes some milliseconds.
+The time for a repository increases with the size of the history of the default branch, and with the number of commits since the oldest branch started. A repository with new branches takes some milliseconds.
 
-A commit-graph makes git-pare faster. git writes a commit-graph during maintenance. In Home Assistant core (126,000 commits), a test branch 10,000 commits old takes approximately 3.5 s with a commit-graph. Without a commit-graph, it takes approximately 21 s.
+Measured on one laptop, with 16 test branches in each repository:
+
+| Repository | Commits | git-pare | git-trim |
+|---|---|---|---|
+| Home Assistant frontend | 24,000 | 1.1 s | 3.2 s |
+| Home Assistant core | 126,000 | 3.8 s (4.5 s without a commit-graph) | 12.5 s (15.9 s without) |
+| Linux kernel | 1,500,000 | 220 s | 48 min |
+
+These measurements are local and the tools do different work, so read them as an order of magnitude. [`DEVELOPING.md`](DEVELOPING.md) has the whole table, the versions and the limits.
+
+A commit-graph makes git-pare somewhat faster. git writes a commit-graph during maintenance.
 
 A new clone has no commit-graph, and git writes one only during maintenance, which can take a long time to start in a small or new clone. To write one now, use this command:
 

@@ -11,7 +11,7 @@ Guidance for coding agents in this repository. `DEVELOPING.md` is the reference 
 
 - git-pare reads git data with gitoxide (`gix`). It does not run the `git` command to find stale branches.
 - git-pare must not delete a branch whose changes are not on the base branch. A change to the detection (merged, rebased, squashed) needs tests for a branch that git-pare must not find. When a result is not sure, git-pare does not show the branch.
-- Run `bench/run.sh` (see "Benchmark" in `DEVELOPING.md`) after a change that can make git-pare slower. It downloads approximately 5 GB the first time; `bench/run.sh ripgrep` runs one small repository.
+- `DEVELOPING.md` ("Checks") says which check to run for which change. Run `bench/compare.sh` after a change to the detection, and `bench/run.sh` (see "Benchmark" in `DEVELOPING.md`) after a change that can make git-pare slower. It downloads approximately 5 GB the first time; `bench/run.sh ripgrep` runs one small repository.
 
 ## Releases
 

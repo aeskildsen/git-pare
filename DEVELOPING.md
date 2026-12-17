@@ -20,6 +20,22 @@ The shared `just` recipes come from Tailor (`just/tailor.just`); `just/project/`
 
 `nix build` makes the Nix package into `result/bin/git-pare`.
 
+## Checks
+
+git-pare has three checks. Each one answers a different question.
+
+| Check | Question | Input | Run it |
+|---|---|---|---|
+| `just test` | Does git-pare do the right thing in each case that we thought of? | Small repositories that the tests make with git | After each change |
+| `bench/compare.sh` | Does git-pare agree with git on real history, and did an answer change since the last check? | About 200 real commits in each benchmark repository | After a change to the detection |
+| `bench/run.sh` | How fast is git-pare, and does it find the 16 branches that the script built on purpose? | The same repositories, with and without a commit-graph | After a change that can make git-pare slower |
+
+- The tests are the only check that covers edge cases that nobody found in a real repository (for example, two merge bases or a binary file). Add a test for each case that git-pare must not find.
+- `bench/compare.sh` does not measure time. It asks git for the correct answer, so it does not depend on the way that the script builds a branch. The golden list in `bench/golden.tsv` keeps the answers of the last check. A change in an answer shows as `GOLDEN`.
+- `bench/run.sh` measures time and memory. Its correctness check is small. It cannot replace the other two checks.
+
+A change to the detection passes when all tests pass, `bench/compare.sh` shows no `DANGER`, `MISS`, `BUILD` or `GOLDEN`, and `bench/run.sh` shows that all branches are correct. A change that only makes git-pare faster must also pass all three: the answers must stay the same.
+
 ## Release
 
 git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the version, and each release has a tag `v<version>`. There are no releases on crates.io and no prebuilt binaries.
@@ -31,7 +47,7 @@ git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the
 
 ## Benchmark
 
-`bench/run.sh` measures the speed and the correctness of git-pare. It uses public repositories at fixed commits. `bench/repos.tsv` lists them: ripgrep, the Home Assistant frontend and core, SuperCollider and the Linux kernel (1.5 million commits).
+`bench/run.sh` measures the speed of git-pare, and checks that it finds the branches that the script built. It uses public repositories at fixed commits. `bench/repos.tsv` lists them: ripgrep, the Home Assistant frontend and core, SuperCollider and the Linux kernel (1.5 million commits).
 
 In each repository, the script makes test branches from real commits. The commits are 10, 100, 1,000 and 10,000 commits below the tip. For each commit, the script makes four branches:
 
@@ -52,9 +68,29 @@ PARE=path/to/other/git-pare BENCH_LABEL=other nix develop -c bench/run.sh
 
 The first run downloads approximately 5 GB (the kernel is 3.6 GB of it) into `$XDG_CACHE_HOME/git-pare-bench`. Each run writes a TSV file into `results/` in that directory. The header of the script lists all settings.
 
+### Results
+
+The table shows the mean time of three runs after one warm-up run, and the peak memory in MiB. "Commit-graph" is a single-file commit-graph. All 16 test branches of each repository were correct in each git-pare run (12 of 12 in ripgrep).
+
+| Repository | Commits | git-pare, commit-graph | git-pare, none | git-trim, commit-graph | git-trim, none |
+|---|---|---|---|---|---|
+| ripgrep | 2,381 | 0.034 s (15) | 0.037 s (16) | 0.26 s (18) | 0.30 s (18) |
+| Home Assistant frontend | 23,677 | 1.07 s (201) | 1.20 s (224) | 3.19 s (127) | 3.65 s (152) |
+| SuperCollider | 27,221 | 0.89 s (193) | 0.97 s (194) | 2.51 s (175) | 3.77 s (188) |
+| Home Assistant core | 126,170 | 3.75 s (301) | 4.50 s (420) | 12.5 s (396) | 15.9 s (484) |
+| Linux kernel | 1,510,628 | 219 s (3,885) | 226 s (3,937) | 48 min (3,494) | 44 min (4,980) |
+
+How to read it:
+
+- The git-pare numbers are from 2026-12-17 and the git-trim numbers are from 2026-12-16. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
+- The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by patch-id. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
+- The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
+- The kernel is a stress test. Each tool needs several GB of memory there.
+- Before 2026-12-17, git-pare took 22.0 s in Home Assistant core without a commit-graph, and git-trim was faster (15.9 s). A change that day walks the history of the base branch once. The results did not change in the benchmark and in the check against git.
+
 ### Check against git and git-trim
 
-`bench/run.sh` takes the correct result from the way that it builds each branch. `bench/compare.sh` asks git as well. For about 200 commits in each repository, it makes the four branches above and a fifth branch, the change with a space at the end of each added line. It compares git-pare with `git merge-base --is-ancestor` and `git cherry`, and with the way that the branch was built. With `GIT_TRIM`, it also asks git-trim, which it runs with `--dry-run`.
+`bench/run.sh` takes the correct result from the way that it builds each branch. `bench/compare.sh` is a check of the correctness only: it does not measure time. It asks git as well. For about 200 commits in each repository, it makes the four branches above and a fifth branch, the change with a space at the end of each added line. It compares git-pare with `git merge-base --is-ancestor` and `git cherry`, and with the way that the branch was built. With `GIT_TRIM`, it also asks git-trim, which it runs with `--dry-run`.
 
 ```sh
 GIT_TRIM="nix run nixpkgs#git-trim --" nix develop -c bench/compare.sh
