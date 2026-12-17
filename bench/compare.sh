@@ -50,9 +50,12 @@
 # on git-pare: the way the branch was built, git, and git-trim agree on it.
 # git-pare must give that result. A case where git-pare is stricter than both
 # (whitespace) or does not show a branch because its place is not clear is in
-# the list too, with its reason. GOLDEN=write makes the list from this run; it
-# needs GIT_TRIM and a run without DANGER, MISS, BUILD or TRIM cases, except
-# the two that the list records as `conservative`.
+# the list too, with its reason. GOLDEN=write makes the list from this run. It
+# replaces the whole list, so it does not take repository names. It needs
+# GIT_TRIM, and it writes nothing after a DANGER or TRIM case. A MISS or BUILD
+# case that the list does not have yet is a new exception (basis
+# `conservative` or `coincidence`). Read each one that the script shows, and
+# then set GOLDEN_ACCEPT_NEW=1 to accept them.
 #
 # Environment (the settings of run.sh also apply, see there):
 #   COMPARE_SAMPLES    commits for each repository (default: 40)
@@ -61,6 +64,7 @@
 #                      checkout)
 #   GIT_TRIM           the git-trim command (default: not used)
 #   GOLDEN             "write" to write bench/golden.tsv
+#   GOLDEN_ACCEPT_NEW  1 to write new exceptions to bench/golden.tsv
 
 set -euo pipefail
 export LC_ALL=C
@@ -68,6 +72,10 @@ export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 cache=${BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/git-pare-bench}
+if [[ ${GOLDEN:-} == write && $# -gt 0 ]]; then
+  echo "GOLDEN=write replaces the whole list, so it runs for all repositories: give no names" >&2
+  exit 2
+fi
 samples=${COMPARE_SAMPLES:-40}
 max_depth=${COMPARE_MAX_DEPTH:-1500}
 
@@ -94,6 +102,9 @@ fi
 new_golden=$(mktemp)
 printf '# repo\tcommit\tkind\texpected\tbasis\n' >"$new_golden"
 unpinned=0
+# Cases that must stop GOLDEN=write, and exceptions that the list does not have.
+blocking=0
+new_exceptions=0
 
 # The branch `ws`: the change of $2 in the first file has a space at the end
 # of each added line. Prints nothing if the commit adds no line to that file.
@@ -250,7 +261,7 @@ while IFS=$'\t' read -r name url branch pin; do
       # git-trim must say the same as git: found for all but the open branch.
       if [[ $ora == none && $tr == found ]] || [[ $ora != none && $tr == none ]]; then
         echo "   TRIM $b (commit ${x:0:10}): git says $ora, git-trim says $tr"
-        counts[7]=$((counts[7] + 1))
+        counts[7]=$((counts[7] + 1)); blocking=$((blocking + 1))
         basis=
       fi
     fi
@@ -258,6 +269,11 @@ while IFS=$'\t' read -r name url branch pin; do
       printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$x" "$kind" "$expected" "$basis" >>"$new_golden"
     fi
     key=$name/$x/$kind
+    if [[ $basis == conservative || $basis == coincidence ]] &&
+      [[ ${pinned[$key]:-} != "$expected" || ${pbasis[$key]:-} != "$basis" ]]; then
+      echo "   NEW EXCEPTION $b (commit ${x:0:10}): $basis, git says $ora, git-pare says $got"
+      new_exceptions=$((new_exceptions + 1))
+    fi
     if [[ -n ${pinned[$key]:-} ]]; then
       if [[ ${pinned[$key]} != "$got" ]]; then
         echo "   GOLDEN $b (commit ${x:0:10}): the list says ${pinned[$key]}, git-pare says $got"
@@ -269,7 +285,7 @@ while IFS=$'\t' read -r name url branch pin; do
     counts[6]=$((counts[6] + 1))
     case $class in
       agree) counts[0]=$((counts[0] + 1)) ;;
-      DANGER) counts[1]=$((counts[1] + 1)); bad=1 ;;
+      DANGER) counts[1]=$((counts[1] + 1)); bad=1; blocking=$((blocking + 1)) ;;
       MISS) counts[2]=$((counts[2] + 1)); bad=1 ;;
       BUILD) counts[3]=$((counts[3] + 1)); bad=1 ;;
       KIND) counts[4]=$((counts[4] + 1)) ;;
@@ -289,6 +305,17 @@ done <"$here/repos.tsv"
 echo
 if [[ ${GOLDEN:-} == write ]]; then
   if [[ -z ${GIT_TRIM:-} ]]; then echo "GOLDEN=write needs GIT_TRIM" >&2; exit 2; fi
+  if ((blocking > 0)); then
+    echo "bench/golden.tsv is not written: $blocking DANGER or TRIM cases (see above)" >&2
+    rm -f "$new_golden"
+    exit 1
+  fi
+  if ((new_exceptions > 0)) && [[ ${GOLDEN_ACCEPT_NEW:-} != 1 ]]; then
+    echo "bench/golden.tsv is not written: $new_exceptions new exceptions (see NEW EXCEPTION above)." >&2
+    echo "Read each one. If it is correct, run again with GOLDEN_ACCEPT_NEW=1." >&2
+    rm -f "$new_golden"
+    exit 1
+  fi
   sort -u "$new_golden" >"$golden.tmp" && { head -n1 "$new_golden"; grep -v '^#' "$golden.tmp"; } >"$golden"
   rm -f "$golden.tmp"
   echo "Wrote $(grep -vc '^#' "$golden") cases to bench/golden.tsv"

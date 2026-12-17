@@ -98,7 +98,7 @@ GIT_TRIM="nix run nixpkgs#git-trim --" nix develop -c bench/compare.sh
 
 A line that starts with `DANGER` is a branch that git-pare finds and git does not find: this can delete work that is not on the default branch. `MISS` is the other direction: git-pare does not show a branch that git finds. git cherry and git-trim ignore whitespace and git-pare does not, so the fifth branch is not a fault when git-pare does not find it.
 
-`bench/golden.tsv` fixes the result for each case where the construction, git and git-trim agree. git-pare must give that result. The basis `strict` is a whitespace change that git-pare does not find, and `conservative` is a branch that git-pare does not show because the place of its change is not clear (the same lines occur twice in the file). `GOLDEN=write GIT_TRIM=... bench/compare.sh` writes the list again after a change that is correct.
+`bench/golden.tsv` fixes the result for each case where the construction, git and git-trim agree. git-pare must give that result. The basis `strict` is a whitespace change that git-pare does not find, and `conservative` is a branch that git-pare does not show because the place of its change is not clear (the same lines occur twice in the file). `GOLDEN=write GIT_TRIM=... bench/compare.sh` writes the list again after a change that is correct. It replaces the whole list, so it takes no repository names. It writes nothing after a `DANGER` or `TRIM` case. A new `conservative` or `coincidence` case shows as `NEW EXCEPTION`; read each one, then run again with `GOLDEN_ACCEPT_NEW=1`.
 
 ## Demo recordings
 

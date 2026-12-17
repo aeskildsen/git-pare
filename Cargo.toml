@@ -23,3 +23,8 @@ clap_mangen = "0.3.4"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# dist builds the release files with this profile.
+[profile.dist]
+inherits = "release"
+lto = "thin"

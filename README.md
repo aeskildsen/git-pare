@@ -106,7 +106,7 @@ git-pare also keeps a branch that a rebase or a bisect works on, in the reposito
 
 ### Shallow and partial clones
 
-In a shallow clone, the history is cut, so git-pare cannot show that a branch is merged and it does not show the branch. In a partial clone (`git clone --filter=...`), git-pare stops with an error for the repository and deletes nothing, because it needs file contents that git did not download. `git fetch --refetch` or a full clone solves this.
+In a shallow clone, the history is cut. A branch whose commits are all inside the history that git has is checked as usual. For a branch that reaches past the cut, git-pare cannot show that its change is on the default branch, so it does not show the branch. In a partial clone (`git clone --filter=...`), git-pare needs file contents that git did not download to check a rebased or squashed branch. When it needs them, it stops with an error for the repository and deletes nothing. A branch that is plainly merged, with its tip in the history of the default branch, needs no file contents and is shown as usual. `git fetch --refetch` or a full clone solves the error.
 
 ### Output
 
