@@ -1,5 +1,5 @@
 # The basic recording: list the stale branches of one repository, then delete
-# them. Regenerate with `just demo` (see DEVELOPING.md).
+# them. Regenerate with `just demo` (see docs/DEVELOPING.md).
 Output demo/basic.gif
 
 Set Shell bash

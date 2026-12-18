@@ -1,6 +1,6 @@
 # Using git-pare
 
-This page has the details that the [README](README.md) leaves out: every option, how git-pare chooses the default branch, the output for scripts, and the special cases. [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says how git-pare decides that a branch is stale and what it never deletes.
+This page has the details that the [README](../README.md) leaves out: every option, how git-pare chooses the default branch, the output for scripts, and the special cases. [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says how git-pare decides that a branch is stale and what it never deletes.
 
 ## Options
 

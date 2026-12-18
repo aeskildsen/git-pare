@@ -6,7 +6,7 @@ git-pare cleans up stale branches in all your git repositories at once, includin
 
 - **Many repositories at once.** Point it at a folder such as `~/src`. It finds the repositories below it.
 - **More than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
-- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says how it decides, and what it never deletes.
+- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) says how it decides, and what it never deletes.
 - **Fast.** One second for a repository with 24,000 commits, under four seconds for 126,000. See [Speed](#speed).
 
 ## Install
@@ -88,7 +88,7 @@ To restore a deleted branch, use the commit that git-pare printed:
 git branch <name> <commit>
 ```
 
-[USAGE.md](USAGE.md) has the details: every option, the output for scripts, and shallow and partial clones.
+[USAGE.md](docs/USAGE.md) has the details: every option, the output for scripts, and shallow and partial clones.
 
 ## Compared with other tools
 
@@ -106,7 +106,7 @@ Use git-trim for git-flow or a fork workflow. Use git-pare to clean up many repo
 
 ## Speed
 
-git-pare uses [gitoxide](https://github.com/GitoxideLabs/gitoxide) and checks repositories in parallel. A repository with new branches takes milliseconds. On one laptop, with old test branches, it took 1.1 seconds for the Home Assistant frontend (24,000 commits) and 3.6 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local, so read them as a rough guide. [DEVELOPING.md](DEVELOPING.md#benchmark) has the table, the versions and the limits.
+git-pare uses [gitoxide](https://github.com/GitoxideLabs/gitoxide) and checks repositories in parallel. A repository with new branches takes milliseconds. On one laptop, with old test branches, it took 1.1 seconds for the Home Assistant frontend (24,000 commits) and 3.6 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local, so read them as a rough guide. [DEVELOPING.md](docs/DEVELOPING.md#benchmark) has the table, the versions and the limits.
 
 A commit-graph file makes git-pare faster in a large repository with old branches. A new clone has none. To write one:
 
@@ -121,17 +121,17 @@ To keep it up to date, run `git maintenance start` in the repository. If git-par
 AI agents write most of the code. These checks keep the result safe:
 
 - Integration tests that build scratch repositories with the git command.
-- A benchmark on real open source repositories. It builds merged, rebased, squashed and open test branches and checks that git-pare finds the right ones. See [DEVELOPING.md](DEVELOPING.md).
+- A benchmark on real open source repositories. It builds merged, rebased, squashed and open test branches and checks that git-pare finds the right ones. See [DEVELOPING.md](docs/DEVELOPING.md).
 - Read-only behaviour by default, protected branch names, and a printed commit for each deleted branch.
 
 If git-pare shows or deletes a branch whose work is not on the default branch, that is a bug. Please open an issue with the commands that cause it.
 
 ## More
 
-- [`USAGE.md`](USAGE.md): every option, output for scripts, and clones
-- [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md): how git-pare finds a stale branch, and what it never deletes
+- [`USAGE.md`](docs/USAGE.md): every option, output for scripts, and clones
+- [`HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md): how git-pare finds a stale branch, and what it never deletes
 - [`CHANGELOG.md`](CHANGELOG.md): the changes in each release
-- [`DEVELOPING.md`](DEVELOPING.md): the toolchain, the tests, the release and the benchmark
+- [`DEVELOPING.md`](docs/DEVELOPING.md): the toolchain, the tests, the release and the benchmark
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute
 
 ## Licence

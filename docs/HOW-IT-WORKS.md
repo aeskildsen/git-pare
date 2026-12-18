@@ -1,6 +1,6 @@
 # How git-pare works
 
-This page says how git-pare decides that a branch is stale, and what it never deletes. The [README](README.md) has the short version.
+This page says how git-pare decides that a branch is stale, and what it never deletes. The [README](../README.md) has the short version.
 
 ## How git-pare finds a stale branch
 

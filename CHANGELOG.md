@@ -47,7 +47,7 @@ The release with the new name, `git-pare`.
 
 ### Changed
 
-- The README is for users. The toolchain, the `just` recipes, the release and the benchmark are in `DEVELOPING.md`.
+- The README is for users. The toolchain, the `just` recipes, the release and the benchmark are in `docs/DEVELOPING.md`.
 
 ## [0.2.0] - 2026-11-28
 

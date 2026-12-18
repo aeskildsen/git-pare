@@ -1,6 +1,6 @@
 # The advanced recording: all repositories below a folder, the branches on
 # the remote, a protected branch and the branch that is checked out.
-# Regenerate with `just demo` (see DEVELOPING.md).
+# Regenerate with `just demo` (see docs/DEVELOPING.md).
 Output demo/advanced.gif
 
 Set Shell bash
