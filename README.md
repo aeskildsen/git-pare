@@ -2,7 +2,7 @@
 
 git-pare cleans up stale branches in all your git repositories at once, including the squash-merged and rebased ones that `git branch --merged` misses.
 
-![git-pare lists the stale branches of a repository and deletes them](demo/basic.gif)
+![git-pare lists the stale branches of a repository and deletes them](docs/demo/basic.gif)
 
 - **Many repositories at once.** Point it at a folder such as `~/src`. It finds the repositories below it.
 - **More than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
@@ -69,7 +69,7 @@ A path is a repository or a folder. git-pare looks two folder levels down for re
 
 git-pare reads only your local copy of the remote. Add `--fetch` to get the newest state first.
 
-![git-pare over a folder of repositories, with --fetch --remotes, and --delete --switch](demo/advanced.gif)
+![git-pare over a folder of repositories, with --fetch --remotes, and --delete --switch](docs/demo/advanced.gif)
 
 | Option | What it does |
 |---|---|

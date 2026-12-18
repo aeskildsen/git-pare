@@ -67,7 +67,7 @@
                 just
                 # bench/run.sh
                 hyperfine
-                # demo/*.tape
+                # docs/demo/*.tape
                 vhs
               ]
               ++ (if tailorPkgs ? tailor then [ tailorPkgs.tailor ] else [ ]);

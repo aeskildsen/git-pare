@@ -1,7 +1,7 @@
 # The advanced recording: all repositories below a folder, the branches on
 # the remote, a protected branch and the branch that is checked out.
 # Regenerate with `just demo` (see docs/DEVELOPING.md).
-Output demo/advanced.gif
+Output docs/demo/advanced.gif
 
 Set Shell bash
 Set FontSize 18
@@ -13,7 +13,7 @@ Set Theme "Catppuccin Mocha"
 
 Hide
 Type "export PATH=$PWD/target/release:$PATH PS1='$ ' GIT_CONFIG_GLOBAL=/dev/null" Enter
-Type "demo/setup.sh /tmp/git-pare-demo && cd /tmp/git-pare-demo/code && clear" Enter
+Type "docs/demo/setup.sh /tmp/git-pare-demo && cd /tmp/git-pare-demo/code && clear" Enter
 Sleep 2s
 Show
 
