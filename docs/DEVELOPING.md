@@ -102,11 +102,11 @@ A line that starts with `DANGER` is a branch that git-pare finds and git does no
 
 ## Demo recordings
 
-`docs/demo/basic.gif` and `docs/demo/advanced.gif` in the README are recordings of the real program. [VHS](https://github.com/charmbracelet/vhs) makes them from `docs/demo/basic.tape` and `docs/demo/advanced.tape`. `docs/demo/setup.sh` makes the repositories that the recordings use, in `/tmp/git-pare-demo`, with only git.
+`docs/demo/basic.gif` in the README is a recording of the real program. [VHS](https://github.com/charmbracelet/vhs) makes it from `docs/demo/basic.tape`. `docs/demo/setup.sh` makes the repository that the recording uses, in `/tmp/git-pare-demo`, with only git.
 
 ```sh
 nix develop -c just demo
 ```
 
-Run it again after a change to the output of git-pare, and commit the new GIFs. The commit dates are relative to the time of the run, so the ages are the same each time, but the ids of the deleted commits change, and so do the bytes of the GIFs. VHS needs ttyd and ffmpeg; the Nix dev shell has them.
+Run it again after a change to the output of git-pare, and commit the new GIF. The commit dates are relative to the time of the run, so the ages are the same each time, but the ids of the deleted commits change, and so do the bytes of the GIF. VHS needs ttyd and ffmpeg; the Nix dev shell has them.
 

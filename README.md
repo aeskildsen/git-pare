@@ -69,8 +69,6 @@ A path is a repository or a folder. git-pare looks two folder levels down for re
 
 git-pare reads only your local copy of the remote. Add `--fetch` to get the newest state first.
 
-![git-pare over a folder of repositories, with --fetch --remotes, and --delete --switch](docs/demo/advanced.gif)
-
 | Option | What it does |
 |---|---|
 | `-d`, `--delete` | Delete the stale branches. |
