@@ -6,7 +6,7 @@ git-pare cleans up stale branches in all your git repositories at once, includin
 
 - **Many repositories at once.** Point it at a folder such as `~/src`. It finds the repositories below it.
 - **More than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
-- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) says how it decides, and what it never deletes.
+- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) says how it decides, and what it never deletes.
 - **Fast.** One second for a repository with 24,000 commits, under four seconds for 126,000. See [Speed](#speed).
 
 ## Install
@@ -129,7 +129,7 @@ If git-pare shows or deletes a branch whose work is not on the default branch, t
 ## More
 
 - [`USAGE.md`](docs/USAGE.md): every option, output for scripts, and clones
-- [`HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md): how git-pare finds a stale branch, and what it never deletes
+- [`IMPLEMENTATION.md`](docs/IMPLEMENTATION.md): how git-pare finds a stale branch, and what it never deletes
 - [`CHANGELOG.md`](CHANGELOG.md): the changes in each release
 - [`DEVELOPING.md`](docs/DEVELOPING.md): the toolchain, the tests, the release and the benchmark
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute
