@@ -1183,11 +1183,12 @@ fn delete_in_a_pipe_has_a_note_for_a_branch_without_commits() {
     };
     assert_eq!(note("wip"), "no-commits", "{stdout}");
     assert_eq!(note("done"), "", "{stdout}");
-    // The fifth field is the commit to restore the branch.
+    // The fifth field is the abbreviated commit to restore the branch. In a
+    // small repository, git abbreviates to 7 characters.
     assert!(
         fields
             .iter()
-            .all(|f| f[4].len() == 10 && f[4].chars().all(|c| c.is_ascii_hexdigit())),
+            .all(|f| f[4].len() == 7 && f[4].chars().all(|c| c.is_ascii_hexdigit())),
         "{stdout}"
     );
 }
@@ -1534,6 +1535,44 @@ fn delete_shows_kept_branch_in_group() {
         "Deleted 1 branch. Kept 1 checked-out branch. \
          Run with --switch to switch away and delete it."
     );
+}
+
+/// The id after "was " in the first `deleted` line.
+fn deleted_id(stdout: &str) -> &str {
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("  deleted  "))
+        .expect("a deleted line");
+    line.rsplit("was ").next().unwrap().trim()
+}
+
+#[test]
+fn deleted_branch_shows_the_id_that_git_shows() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["branch", "done"]);
+    commit(d, "more.txt", "more\n", "more");
+    let expected = git(d, &["rev-parse", "--short", "done"]);
+
+    let (stdout, stderr) = for_person(d, &["--delete"]);
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(deleted_id(&stdout), expected.trim(), "{stdout}");
+    assert_eq!(expected.trim().len(), 7);
+}
+
+#[test]
+fn deleted_branch_id_follows_core_abbrev() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["config", "core.abbrev", "12"]);
+    git(d, &["branch", "done"]);
+    commit(d, "more.txt", "more\n", "more");
+    let expected = git(d, &["rev-parse", "--short", "done"]);
+
+    let (stdout, stderr) = for_person(d, &["--delete"]);
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(deleted_id(&stdout), expected.trim(), "{stdout}");
+    assert_eq!(expected.trim().len(), 12);
 }
 
 #[test]

@@ -60,7 +60,7 @@ site  ~/src/site
 
 $ git pare --delete ~/src/site
 site  ~/src/site
-  deleted  redesign  squashed  was 3f9c2a1b7e
+  deleted  redesign  squashed  was 3f9c2a1
 
 Deleted 1 branch.
 ```
