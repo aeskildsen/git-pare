@@ -103,7 +103,7 @@ ruleset:
         allowed_merge_methods:
           - squash
     required_status_checks:
-      enabled: false
+      enabled: true
       parameters:
         # Require branches to be up to date before merging.
         strict_required_status_checks_policy: false
@@ -112,7 +112,11 @@ ruleset:
         # context is the check name as shown on a pull request. For a GitHub
         # Actions job that is the job's name. integration_id is optional and
         # restricts the check to one app; 15368 is GitHub Actions.
-        required_status_checks: []
+        required_status_checks:
+          # Only the Linux job is required. The macOS job can wait a long time
+          # for a runner, and Windows is not tested by hand yet.
+          - context: check (ubuntu-latest)
+            integration_id: 15368
     code_scanning:
       enabled: false
       parameters:

@@ -3,3 +3,4 @@ ripgrep	https://github.com/BurntSushi/ripgrep.git	master	3e85c6c148fdce38a99ceeb
 ha-frontend	https://github.com/home-assistant/frontend.git	dev	25307e427debcda45422bc1a550743918f388d26
 supercollider	https://github.com/supercollider/supercollider.git	develop	ef5771bce3d1c9c780cafd58cf032ec4a3f36d10
 ha-core	https://github.com/home-assistant/core.git	dev	b22366b8a3bc17c912dfb23a342ba8bb32cbb799
+linux	https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git	master	f44a4fe50d4b32a2724e239ebdfacb150f0159a3

@@ -1,14 +1,16 @@
-//! trim: list local git branches whose change is already on the default
+//! git-pare: list local git branches whose change is already on the default
 //! branch, also after a rebase or squash merge. With `--delete`, remove them.
 
 mod detect;
 mod output;
+mod protect;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, Parser, ValueEnum};
 use detect::{Detector, How};
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
+use protect::Protection;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
@@ -16,10 +18,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The only remote that trim reads and changes.
+/// The only remote that git-pare reads and changes.
 const REMOTE: &str = "origin";
 
-/// Above this number of walked commits, trim tells the user to write a
+/// Above this number of walked commits, git-pare tells the user to write a
 /// commit-graph if the repository has none. Below it, the check is fast
 /// without a commit-graph.
 const GRAPH_HINT_COMMITS: usize = 5000;
@@ -38,7 +40,7 @@ enum ColorWhen {
 /// also by rebase or squash merge.
 ///
 /// Each PATH is a repository, or a directory to search for repositories.
-/// trim reads only local refs; use --fetch, or run `git fetch` first, to
+/// git-pare reads only local refs; use --fetch, or run `git fetch` first, to
 /// compare with the newest remote state.
 #[derive(Parser)]
 #[command(version)]
@@ -47,19 +49,19 @@ struct Cli {
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
 
-    /// Delete the branches that trim finds. A branch that is checked out
+    /// Delete the branches that git-pare finds. A branch that is checked out
     /// stays.
     #[arg(short, long)]
     delete: bool,
 
     /// With --delete: if the branch of the worktree at PATH is stale, switch
-    /// it to the base branch first, then delete the stale branch. trim does
+    /// it to the base branch first, then delete the stale branch. git-pare does
     /// not switch a worktree with changes that are not committed.
     #[arg(short, long, requires = "delete")]
     switch: bool,
 
     /// Fetch from the remote origin before the check, so that a merge on the
-    /// forge is visible although the local default branch is behind. trim
+    /// forge is visible although the local default branch is behind. git-pare
     /// changes only the remote-tracking refs, not the local branches.
     #[arg(short, long)]
     fetch: bool,
@@ -74,6 +76,19 @@ struct Cli {
     #[arg(short, long, value_name = "BRANCH")]
     base: Option<String>,
 
+    /// Never delete the branches that match these names. A name can have `*`
+    /// (any characters) and `?` (one character); separate names with a
+    /// comma. git-pare already protects the default branch and the branches
+    /// main, master, trunk and develop.
+    #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+    protect: Vec<String>,
+
+    /// Allow git-pare to delete the branches that match these names, although
+    /// git-pare protects them without this option. A name from --protect stays
+    /// protected.
+    #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+    unprotect: Vec<String>,
+
     /// How many directory levels below each PATH to search for repositories.
     #[arg(long, default_value_t = 2)]
     depth: usize,
@@ -81,12 +96,20 @@ struct Cli {
     /// When to colour the output.
     #[arg(long, alias = "colour", value_name = "WHEN", default_value = "auto")]
     color: ColorWhen,
+
+    /// Write the manual page in roff format to stdout, and do nothing else.
+    /// `git pare --help` opens this page if man finds it.
+    #[arg(long)]
+    man: bool,
 }
 
 struct Found {
     branch: String,
     how: How,
     time: i64,
+    /// True if the tip of the branch is the tip of the base that it was
+    /// compared with: the branch has no commits of its own.
+    empty: bool,
 }
 
 struct Deleted {
@@ -122,21 +145,43 @@ struct RepoResult {
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
+    if cli.man {
+        return match clap_mangen::Man::new(Cli::command()).render(&mut std::io::stdout()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("git-pare: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let mut repos = Vec::new();
     for path in &cli.paths {
         if !path.is_dir() {
-            eprintln!("trim: {}: not a directory", path.display());
+            eprintln!("git-pare: {}: not a directory", path.display());
             return ExitCode::from(2);
         }
+        let before = repos.len();
         find_repos(path, cli.depth, &mut repos);
+        if repos.len() == before {
+            // A bare repository has no `.git` folder, so the search skips it.
+            eprintln!(
+                "git-pare: {}: no git repository found (a bare repository is not supported)",
+                path.display()
+            );
+        }
     }
+    let repos = one_path_per_repository(repos);
 
     let mut results: Vec<(PathBuf, RepoResult)> = repos
         .par_iter()
         .map(|path| {
             let name = path.display().to_string();
             let result = scan(path, &name, &cli).unwrap_or_else(|e| RepoResult {
-                errors: vec![format!("trim: {name}: {e:#}")],
+                errors: vec![format!(
+                    "git-pare: {name}: {e:#}{}",
+                    partial_clone_note(path)
+                )],
                 failed: true,
                 ..Default::default()
             });
@@ -171,7 +216,7 @@ fn main() -> ExitCode {
                     .as_ref()
                     .map_or_else(String::new, |w| format!("; not switched: {w}"));
                 eprintln!(
-                    "trim: {}: {} is {}, but it is checked out; not deleted{why}",
+                    "git-pare: {}: {} is {}, but it is checked out; not deleted{why}",
                     path.display(),
                     k.found.branch,
                     k.found.how.as_str()
@@ -191,25 +236,28 @@ fn main() -> ExitCode {
         (false, false) => print_tsv(&mut out, &results, now),
         (false, true) => results.iter().try_for_each(|(path, r)| {
             if let Some(to) = &r.switched {
-                writeln!(out, "Switched to {to} in {}", path.display())?;
+                writeln!(out, "switched\t{}\t{to}", path.display())?;
             }
             r.deleted.iter().try_for_each(|d| {
+                // The fields: event, repository, branch, result, the commit to
+                // restore the branch, and a note if the branch had no commits.
                 writeln!(
                     out,
-                    "Deleted {} in {} ({}, was {})",
-                    d.found.branch,
+                    "deleted\t{}\t{}\t{}\t{}\t{}",
                     path.display(),
+                    d.found.branch,
                     d.found.how.as_str(),
-                    d.tip
+                    d.tip,
+                    if d.found.empty { "no-commits" } else { "" }
                 )
             })
         }),
     };
-    // A closed pipe (for example `trim | head`) is not an error.
+    // A closed pipe (for example `git-pare | head`) is not an error.
     if let Err(e) = written
         && e.kind() != std::io::ErrorKind::BrokenPipe
     {
-        eprintln!("trim: {e}");
+        eprintln!("git-pare: {e}");
         failed = true;
     }
 
@@ -246,6 +294,39 @@ fn find_repos(path: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Keeps one path for each repository. A linked worktree has its own path, but
+/// it shares the branches with the main worktree, and two scans of the same
+/// branches would delete them at the same time. The main worktree is preferred.
+/// A path that cannot be opened stays: the scan reports the error.
+fn one_path_per_repository(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut by_repository: HashMap<PathBuf, PathBuf> = HashMap::new();
+    let mut unreadable = Vec::new();
+    for path in paths {
+        let key = gix::open(&path)
+            .ok()
+            .and_then(|repo| std::fs::canonicalize(repo.common_dir()).ok());
+        let Some(key) = key else {
+            unreadable.push(path);
+            continue;
+        };
+        match by_repository.get(&key) {
+            // The main worktree has a `.git` folder; a linked one has a file.
+            Some(kept) if kept.join(".git").is_dir() => {}
+            _ if path.join(".git").is_dir() => {
+                by_repository.insert(key, path);
+            }
+            Some(_) => {}
+            None => {
+                by_repository.insert(key, path);
+            }
+        }
+    }
+    let mut paths: Vec<PathBuf> = by_repository.into_values().chain(unreadable).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
 /// A branch to classify. For a remote branch, `name` has the remote prefix
 /// (`origin/feat`).
 struct Candidate {
@@ -274,7 +355,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             Err(why) => {
                 result
                     .errors
-                    .push(format!("trim: {name}: cannot fetch {REMOTE}: {why}"));
+                    .push(format!("git-pare: {name}: cannot fetch {REMOTE}: {why}"));
                 result.failed = true;
             }
         }
@@ -291,7 +372,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         }
         let reference = reference?;
         // A symbolic ref such as origin/HEAD has no object id. A name that is
-        // not UTF-8 cannot go into the output, so trim does not check it.
+        // not UTF-8 cannot go into the output, so git-pare does not check it.
         let Some(tip) = reference.try_id() else {
             continue;
         };
@@ -324,36 +405,61 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         })
         .flatten()
         .collect();
-    let bases = drop_redundant_bases(&repo, bases)?;
+    // A branch on the remote is compared with the remote copy of the base
+    // only. The local base can have a merge that nobody pushed, and the remote
+    // branch can then be the only published copy of the work.
+    let remote_bases: Vec<Base> = bases.iter().filter(|b| !b.local).cloned().collect();
+    let local_bases = drop_redundant_bases(&repo, bases)?;
     let mut checked_out = checked_out_branches(&repo)?;
     let head = head_branch(&repo)?;
     candidates.retain(|c| !skip.contains(&c.name));
+    // The default branch is protected also when `--base` names another one.
+    let protection = Protection::new(
+        &cli.protect,
+        &cli.unprotect,
+        default_branch(&repo).ok().flatten(),
+    );
+    candidates.retain(|c| {
+        let name = if c.remote { c.remote_name() } else { &c.name };
+        !protection.protects(name)
+    });
 
     let mut detector = Detector::new(repo.clone());
     let mut classified = Vec::with_capacity(candidates.len());
+    let mut empty = Vec::with_capacity(candidates.len());
     // The tips of rebased and squashed branches, each with the base that
     // contains it. A merged branch is not necessary here: a branch below it
     // is also merged.
-    let mut uppers = Vec::new();
+    // The upper branches of the local and of the remote branches are kept
+    // apart, because they have different bases.
+    let mut uppers = [Vec::new(), Vec::new()];
     for c in &candidates {
         let mut how = None;
-        for base in &bases {
+        let mut same_tip = false;
+        let bases = if c.remote {
+            &remote_bases
+        } else {
+            &local_bases
+        };
+        for base in bases {
             how = detector.classify(c.tip, base.oid)?;
             if how.is_some() {
+                same_tip = c.tip == base.oid;
                 if how != Some(How::Merged) {
-                    uppers.push((c.tip, base.oid));
+                    uppers[usize::from(c.remote)].push((c.tip, base.oid));
                 }
                 break;
             }
         }
         classified.push(how);
+        empty.push(same_tip);
     }
     // A branch below a stale branch in a stack is also stale.
     for (c, how) in candidates.iter().zip(classified.iter_mut()) {
         if how.is_some() {
             continue;
         }
-        for &(upper, base) in &uppers {
+        for &(upper, base) in &uppers[usize::from(c.remote)] {
             if detector.stacked(c.tip, upper, base)? {
                 *how = Some(How::Stacked);
                 break;
@@ -363,8 +469,8 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
 
     if detector.walked() > GRAPH_HINT_COMMITS && !has_commit_graph(&repo) {
         result.hints.push(format!(
-            "trim: {name}: checked {} commits without a commit-graph. \
-             `git commit-graph write --reachable` makes trim faster.",
+            "git-pare: {name}: checked {} commits without a commit-graph. \
+             `git commit-graph write --reachable` makes git-pare faster.",
             detector.walked()
         ));
     }
@@ -389,12 +495,32 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     }
 
     let mut to_delete_on_remote = Vec::new();
-    for (c, how) in candidates.into_iter().zip(classified) {
+    for ((c, how), empty) in candidates.into_iter().zip(classified).zip(empty) {
         let Some(how) = how else { continue };
+        // From here on, a failure must not hide what is already deleted: the
+        // restore commit of each deleted branch is in the result.
+        let time = match repo.find_commit(c.tip).map(|commit| commit.time()) {
+            Ok(Ok(time)) => time.seconds,
+            Ok(Err(e)) => {
+                result
+                    .errors
+                    .push(format!("git-pare: {name}: {}: {e}", c.name));
+                result.failed = true;
+                continue;
+            }
+            Err(e) => {
+                result
+                    .errors
+                    .push(format!("git-pare: {name}: {}: {e}", c.name));
+                result.failed = true;
+                continue;
+            }
+        };
         let found = Found {
-            time: repo.find_commit(c.tip)?.time()?.seconds,
+            time,
             branch: c.name.clone(),
             how,
+            empty,
         };
         if !cli.delete {
             result.found.push(found);
@@ -405,15 +531,20 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             let why = if here { switch_refused.clone() } else { None };
             result.kept.push(Kept { found, why, here });
         } else {
-            // The delete fails if the branch moved after trim read it.
-            repo.find_reference(format!("refs/heads/{}", c.name).as_str())?
-                .delete()
-                .with_context(|| format!("cannot delete {}", c.name))?;
-            // The tip lets the user restore the branch: git branch <name> <tip>
-            result.deleted.push(Deleted {
-                found,
-                tip: short_id(c.tip),
-            });
+            match delete_branch(&repo, &c.name, c.tip) {
+                // The tip lets the user restore the branch:
+                // git branch <name> <tip>
+                Ok(()) => result.deleted.push(Deleted {
+                    found,
+                    tip: short_id(c.tip),
+                }),
+                Err(e) => {
+                    result
+                        .errors
+                        .push(format!("git-pare: {name}: cannot delete {}: {e:#}", c.name));
+                    result.failed = true;
+                }
+            }
         }
     }
 
@@ -422,7 +553,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             .iter()
             .map(|(b, tip, _)| (b.clone(), *tip))
             .collect();
-        let outcome = delete_on_remote(path, &refs)?;
+        let outcome = delete_on_remote(path, &refs).unwrap_or_else(|e| {
+            // The push did not start. Give the reason for each branch.
+            let why = format!("{e:#}");
+            refs.iter()
+                .map(|(branch, _)| (branch.clone(), Err(why.clone())))
+                .collect()
+        });
         for (branch, tip, found) in to_delete_on_remote {
             match outcome.get(&branch) {
                 Some(Ok(())) => result.deleted.push(Deleted {
@@ -431,13 +568,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
                 }),
                 Some(Err(why)) => {
                     result.errors.push(format!(
-                        "trim: {name}: {REMOTE}/{branch} not deleted: {why}"
+                        "git-pare: {name}: {REMOTE}/{branch} not deleted: {why}"
                     ));
                     result.failed = true;
                 }
                 None => {
                     result.errors.push(format!(
-                        "trim: {name}: {REMOTE}/{branch}: no result from git push"
+                        "git-pare: {name}: {REMOTE}/{branch}: no result from git push"
                     ));
                     result.failed = true;
                 }
@@ -447,7 +584,36 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     Ok(result)
 }
 
-/// True unless the commit-graph file is not there. If trim cannot read the
+/// Deletes the local branch `name`, but only if it still has the commit `tip`
+/// that the check found. If the branch moved in the meantime, it stays.
+fn delete_branch(repo: &gix::Repository, name: &str, tip: ObjectId) -> Result<()> {
+    use gix::refs::Target;
+    use gix::refs::transaction::{PreviousValue, RefEdit};
+    let full: gix::refs::FullName = format!("refs/heads/{name}").try_into()?;
+    repo.edit_reference(RefEdit::delete(
+        full,
+        PreviousValue::MustExistAndMatch(Target::Object(tip)),
+    ))?;
+    Ok(())
+}
+
+/// An explanation for an error in a partial clone: such a repository does not
+/// have all file contents, and git-pare reads them. git-pare does not delete anything
+/// in a repository where the check failed.
+fn partial_clone_note(path: &Path) -> &'static str {
+    let partial = gix::open(path).is_ok_and(|repo| {
+        repo.config_snapshot()
+            .boolean(format!("remote.{REMOTE}.promisor").as_str())
+            .unwrap_or(false)
+    });
+    if partial {
+        " (this repository is a partial clone: git-pare cannot read file contents that git did not download)"
+    } else {
+        ""
+    }
+}
+
+/// True unless the commit-graph file is not there. If git-pare cannot read the
 /// file for a different reason, a new file does not help, so no hint.
 fn has_commit_graph(repo: &gix::Repository) -> bool {
     match repo.commit_graph() {
@@ -463,12 +629,20 @@ fn short_id(id: ObjectId) -> String {
 /// Fetches from the remote with `git fetch`, so that the SSH and credential
 /// configuration of the user apply. The fetch updates the remote-tracking refs
 /// only. It does not prune them and it does not ask for a password, because
-/// trim fetches many repositories in parallel.
+/// git-pare fetches many repositories in parallel.
 fn fetch(path: &Path) -> std::result::Result<(), String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(path)
-        .args(["fetch", "--quiet", REMOTE])
+        // The settings `fetch.prune` and `fetch.recurseSubmodules` of the user
+        // must not change what this fetch does.
+        .args([
+            "fetch",
+            "--quiet",
+            "--no-prune",
+            "--no-recurse-submodules",
+            REMOTE,
+        ])
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
         .output()
@@ -485,7 +659,7 @@ fn fetch(path: &Path) -> std::result::Result<(), String> {
 ///
 /// Each deletion has a lease on the tip from the last fetch. If the branch
 /// on the remote has a different tip, the remote keeps it, because it can
-/// hold commits that trim did not check.
+/// hold commits that git-pare did not check.
 ///
 /// Returns the result for each branch name.
 fn delete_on_remote(
@@ -538,6 +712,7 @@ fn delete_on_remote(
     Ok(outcome)
 }
 
+#[derive(Clone)]
 struct Base {
     name: String,
     oid: ObjectId,
@@ -567,12 +742,17 @@ fn bases(repo: &gix::Repository, explicit: Option<&str>) -> Result<Vec<Base>> {
     };
 
     if let Some(name) = explicit {
-        return match find(name, true)? {
+        // The local branch and its remote copy, as for the default branch.
+        let both: Vec<Base> = [find(name, true)?, find(&format!("{REMOTE}/{name}"), false)?]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !both.is_empty() {
+            return Ok(both);
+        }
+        return match find(name, false)? {
             Some(b) => Ok(vec![b]),
-            None => match find(name, false)? {
-                Some(b) => Ok(vec![b]),
-                None => bail!("no branch {name}"),
-            },
+            None => bail!("no branch {name}"),
         };
     }
 
@@ -644,9 +824,9 @@ fn head_branch(repo: &gix::Repository) -> Result<Option<String>> {
 }
 
 /// Switches the worktree at `path` to the branch `to`. Returns the branch,
-/// or the reason why trim did not switch.
+/// or the reason why git-pare did not switch.
 ///
-/// trim does not switch if a change is not committed, because `git switch`
+/// git-pare does not switch if a change is not committed, because `git switch`
 /// moves such a change to the new branch without a message. Untracked files
 /// do not stop the switch: `git switch` stops by itself if the switch would
 /// overwrite one. The git CLI does the switch, so the checks and the hooks
@@ -689,11 +869,14 @@ fn switch_away(
     Ok(to.to_owned())
 }
 
-/// Branches that HEAD of the main worktree or of a linked worktree points to.
+/// Branches that HEAD of the main worktree or of a linked worktree points to,
+/// and branches that a rebase or a bisect in a worktree works on. During a
+/// rebase or a bisect, HEAD points to a commit, not to the branch.
 fn checked_out_branches(repo: &gix::Repository) -> Result<HashSet<String>> {
     let mut names = HashSet::new();
     for wt in repo.worktrees_including_main()? {
-        if let Some(head) = wt?.head_name()?
+        let wt = wt?;
+        if let Some(head) = wt.head_name()?
             && let Some(name) = head
                 .as_bstr()
                 .to_str()
@@ -702,8 +885,29 @@ fn checked_out_branches(repo: &gix::Repository) -> Result<HashSet<String>> {
         {
             names.insert(name.to_owned());
         }
+        names.extend(branch_in_progress(wt.git_dir()));
     }
     Ok(names)
+}
+
+/// The branch that a rebase or a bisect in the worktree with this git
+/// directory will return to. Git keeps its name in a file of the directory.
+fn branch_in_progress(git_dir: &Path) -> Vec<String> {
+    let read = |file: &str| std::fs::read_to_string(git_dir.join(file)).ok();
+    let mut names = Vec::new();
+    for file in ["rebase-merge/head-name", "rebase-apply/head-name"] {
+        if let Some(head) = read(file)
+            && let Some(name) = head.trim().strip_prefix("refs/heads/")
+        {
+            names.push(name.to_owned());
+        }
+    }
+    // The file holds a branch name, or a commit if the bisect started on a
+    // detached HEAD. A commit id is not the name of a branch that exists.
+    if let Some(start) = read("BISECT_START") {
+        names.push(start.trim().to_owned());
+    }
+    names
 }
 
 /// One branch on each line, with tabs between the fields: repository,
@@ -739,4 +943,47 @@ fn age(secs: i64) -> String {
     };
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {unit}{plural} ago")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    #[test]
+    fn delete_branch_keeps_a_branch_that_moved() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let d = dir.path();
+        git(d, &["init", "-q", "-b", "main"]);
+        git(d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(d, &["branch", "work"]);
+        let checked: ObjectId = git(d, &["rev-parse", "work"]).trim().parse().unwrap();
+        // The branch gets a commit after it was checked.
+        git(d, &["switch", "-q", "work"]);
+        git(d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        git(d, &["switch", "-q", "main"]);
+
+        let repo = gix::open(d).unwrap();
+        assert!(delete_branch(&repo, "work", checked).is_err());
+        assert!(git(d, &["branch", "--list", "work"]).contains("work"));
+
+        let now: ObjectId = git(d, &["rev-parse", "work"]).trim().parse().unwrap();
+        delete_branch(&repo, "work", now).unwrap();
+        assert!(git(d, &["branch", "--list", "work"]).is_empty());
+    }
 }

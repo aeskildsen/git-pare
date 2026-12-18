@@ -1,0 +1,7 @@
+# dist writes .github/workflows/release.yml again each time it runs, so the
+# style notes of shellcheck for that file cannot be fixed by hand.
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - 'shellcheck reported issue in this script: SC2086:.+'
+      - 'shellcheck reported issue in this script: SC2129:.+'

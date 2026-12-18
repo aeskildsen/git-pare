@@ -12,6 +12,12 @@ default:
 # Fast check: the tests (they are fast, so check runs test)
 check: test
 
+# Record the demo GIFs again from demo/*.tape. It runs the release build.
+demo:
+    cargo build --release
+    vhs demo/basic.tape
+    vhs demo/advanced.tape
+
 # Create a local release tag with just release x.y.z
 release $VERSION:
     #!/usr/bin/env bash
@@ -28,7 +34,7 @@ release $VERSION:
     branch="$(git branch --show-current)"
     [[ "${branch}" == main ]] || fail "Release from main, not from ${branch}"
 
-    # The version in Cargo.toml is the version that `trim --version` shows.
+    # The version in Cargo.toml is the version that `git-pare --version` shows.
     # The first line that starts with `version =` is in the [package] table.
     cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
     [[ "${cargo_version}" == "${VERSION}" ]] \

@@ -1,14 +1,17 @@
 [package]
-name = "trim"
-version = "0.3.0"
+name = "git-pare"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Find and delete git branches that are already merged, also by squash or rebase"
 license = "MIT"
-repository = "https://github.com/aeskildsen/trim"
+repository = "https://github.com/aeskildsen/git-pare"
 readme = "README.md"
 keywords = ["git", "branch", "cli", "squash"]
 categories = ["command-line-utilities", "development-tools"]
+# The recordings, the benchmark and the release setup are for the repository;
+# the crate does not need them.
+exclude = ["demo/", "bench/", ".github/", ".tailor.yml", ".envrc", "dist-workspace.toml"]
 
 [dependencies]
 anyhow = "1.0.105"
@@ -16,6 +19,12 @@ anstyle = "1.0.14"
 clap = { version = "4.6.10", features = ["derive"] }
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "revision", "blob-diff", "max-performance"] }
 rayon = "1.12.0"
+clap_mangen = "0.3.4"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# dist builds the release files with this profile.
+[profile.dist]
+inherits = "release"
+lto = "thin"

@@ -75,11 +75,21 @@ fn home_relative(path: &Path) -> String {
     path.display().to_string()
 }
 
+/// A note for a branch with no commits of its own, for example one that was
+/// made a moment ago and has no work yet.
+fn note(found: &crate::Found) -> &'static str {
+    if found.empty {
+        "  no commits of its own"
+    } else {
+        ""
+    }
+}
+
 fn plural(n: usize, word: &str, words: &str) -> String {
     format!("{n} {}", if n == 1 { word } else { words })
 }
 
-/// " in 2 of 5 repositories", or nothing if trim checked one repository.
+/// " in 2 of 5 repositories", or nothing if git-pare checked one repository.
 fn where_(some: usize, all: usize) -> String {
     if all == 1 {
         String::new()
@@ -92,7 +102,7 @@ fn width<'a>(cells: impl Iterator<Item = &'a str>) -> usize {
     cells.map(|c| c.chars().count()).max().unwrap_or(0)
 }
 
-/// The branches that trim found, in groups by repository.
+/// The branches that git-pare found, in groups by repository.
 pub fn list(
     out: &mut impl Write,
     p: &Painter,
@@ -111,7 +121,7 @@ pub fn list(
                 "  {}  {}  {}",
                 p.branch(&f.branch, wb),
                 p.how(f.how, wh),
-                p.paint(DIM, &crate::age(now - f.time))
+                p.paint(DIM, &format!("{}{}", crate::age(now - f.time), note(f)))
             )?;
         }
         writeln!(out)?;
@@ -133,7 +143,7 @@ pub fn list(
     }
 }
 
-/// The branches that trim deleted or kept, in groups by repository.
+/// The branches that git-pare deleted or kept, in groups by repository.
 pub fn deleted(
     out: &mut impl Write,
     p: &Painter,
@@ -167,7 +177,7 @@ pub fn deleted(
                 p.paint(DELETED, "deleted"),
                 p.branch(&d.found.branch, wb),
                 p.how(d.found.how, wh),
-                p.paint(DIM, &format!("was {}", d.tip))
+                p.paint(DIM, &format!("was {}{}", d.tip, note(&d.found)))
             )?;
         }
         for k in &r.kept {

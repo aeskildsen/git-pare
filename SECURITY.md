@@ -8,7 +8,7 @@ Only the latest release and `main` get security fixes. A fix comes in a new patc
 
 **Do not report a vulnerability in a public issue.**
 
-[Report the vulnerability privately](https://github.com/aeskildsen/trim/security/advisories/new). Include:
+[Report the vulnerability privately](https://github.com/aeskildsen/git-pare/security/advisories/new). Include:
 
 - The steps that cause the problem
 - The affected versions
