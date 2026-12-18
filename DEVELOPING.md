@@ -74,20 +74,19 @@ The table shows the mean time of three runs after one warm-up run, and the peak 
 
 | Repository | Commits | git-pare, commit-graph | git-pare, none | git-trim, commit-graph | git-trim, none |
 |---|---|---|---|---|---|
-| ripgrep | 2,381 | 0.068 s (15) | 0.070 s (16) | 0.26 s (18) | 0.30 s (18) |
-| Home Assistant frontend | 23,677 | 1.12 s (198) | 1.60 s (221) | 3.19 s (127) | 3.65 s (152) |
-| SuperCollider | 27,221 | 1.05 s (197) | 1.58 s (197) | 2.51 s (175) | 3.77 s (188) |
-| Home Assistant core | 126,170 | 3.83 s (281) | 22.0 s (428) | 12.5 s (396) | 15.9 s (484) |
-| Linux kernel | 1,510,628 | 228 s (4,149) | 511 s (4,105) | 48 min (3,494) | 44 min (4,980) |
+| ripgrep | 2,381 | 0.038 s (15) | 0.038 s (15) | 0.12 s (15) | 0.14 s (15) |
+| Home Assistant frontend | 23,677 | 1.09 s (198) | 1.25 s (202) | 1.97 s (125) | 2.25 s (137) |
+| SuperCollider | 27,221 | 1.03 s (197) | 1.24 s (197) | 2.54 s (175) | 2.99 s (188) |
+| Home Assistant core | 126,170 | 3.60 s (281) | 3.76 s (275) | 4.85 s (292) | 5.66 s (302) |
+| Linux kernel | 1,510,628 | 228 s (4,107) | 349 s (4,047) | 18 min (3,447) | 19 min (5,033) |
 
 How to read it:
 
-- All numbers are from 2026-12-16. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
+- All numbers are from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
 - The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by patch-id. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
 - The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
-- The commits of the test branches have fixed dates in the past, much older than the history that they are in. A search by commit date is slower for such a branch than for a real branch, so these times can be longer than the times for real branches. We did not measure how much.
+- Each commit of a test branch has a date one second after its parent, as in a real repository. The dates matter without a commit-graph: git searches the history by commit date, and a branch commit that is older than the history under it makes the search slower. The same dates apply to both tools.
 - The kernel is a stress test. Each tool needs several GB of memory there.
-- Without a commit-graph, git-trim is faster than git-pare in Home Assistant core (15.9 s against 22.0 s). A version of git-pare that walks the history of the default branch once took 4.5 s there. It made a branch that is a few commits behind the default branch slower to check in a large repository (13 ms became 0.76 s), so it is not in this release.
 
 ### Check against git and git-trim
 

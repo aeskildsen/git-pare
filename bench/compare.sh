@@ -135,7 +135,7 @@ make_whitespace_branch() {
   gi update-index --cacheinfo "$mode,$variant,$first"
   t=$(gi write-tree)
   rm -f "$idx"
-  c=$(g commit-tree "$t" -p "$parent" -m "bench: $x with whitespace added")
+  c=$(child_commit "$t" "$parent" "bench: $x with whitespace added")
   g update-ref "refs/heads/$branch_prefix/d$depth-ws" "$c"
   echo "$branch_prefix/d$depth-ws"
 }

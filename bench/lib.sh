@@ -6,10 +6,10 @@
 # The branches that the scripts make are under refs/heads/$branch_prefix/.
 branch_prefix=${branch_prefix:-bench}
 
-# Fixed identities and dates give the same commit ids on each run.
+# Fixed identities give the same commit ids on each run (the dates come from
+# the parents, see child_commit).
 export GIT_AUTHOR_NAME="git-pare bench" GIT_AUTHOR_EMAIL="bench@example.invalid"
 export GIT_COMMITTER_NAME="git-pare bench" GIT_COMMITTER_EMAIL="bench@example.invalid"
-export GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z"
 
 repo=""
 idx=""
@@ -35,6 +35,17 @@ prepare_clone() {
   g symbolic-ref "refs/remotes/origin/HEAD" "refs/remotes/origin/$branch"
   # Both scripts share the clones, so each one removes the branches of the other.
   g for-each-ref --format='delete %(refname)' refs/heads/bench/ refs/heads/cmp/ | g update-ref --stdin
+}
+
+# A commit with the tree $1 and the parent $2, dated one second after its
+# parent, as the commit of a real branch is newer than its parent. A date that
+# is much older than the history makes the search for a merge base slow
+# without a commit-graph, and no real branch has such a date.
+child_commit() {
+  local tree=$1 parent=$2 message=$3 when
+  when=$(($(g log -1 --format=%ct "$parent") + 1))
+  GIT_AUTHOR_DATE="$when +0000" GIT_COMMITTER_DATE="$when +0000" \
+    g commit-tree "$tree" -p "$parent" -m "$message"
 }
 
 # A commit about $1 commits below the tip, on the first-parent line. It must
@@ -68,15 +79,15 @@ make_branches() {
   g update-ref "refs/heads/$branch_prefix/d$depth-merged" "$x"
   echo -e "$branch_prefix/d$depth-merged\tmerged"
 
-  c1=$(g commit-tree "$x^{tree}" -p "$parent" -m "bench: change of $x")
+  c1=$(child_commit "$x^{tree}" "$parent" "bench: change of $x")
   g update-ref "refs/heads/$branch_prefix/d$depth-rebased" "$c1"
   echo -e "$branch_prefix/d$depth-rebased\trebased"
 
   gi read-tree "$parent"
   gi update-index --add --cacheinfo "$mode,$blob,$first"
   t=$(gi write-tree)
-  c1=$(g commit-tree "$t" -p "$parent" -m "bench: part 1 of $x")
-  c2=$(g commit-tree "$x^{tree}" -p "$c1" -m "bench: part 2 of $x")
+  c1=$(child_commit "$t" "$parent" "bench: part 1 of $x")
+  c2=$(child_commit "$x^{tree}" "$c1" "bench: part 2 of $x")
   g update-ref "refs/heads/$branch_prefix/d$depth-squashed" "$c2"
   echo -e "$branch_prefix/d$depth-squashed\tsquashed"
 
@@ -84,7 +95,7 @@ make_branches() {
   blob=$({ g cat-file blob "$x:$first"; printf '\ngit-pare bench change\n'; } | g hash-object -w --stdin)
   gi update-index --cacheinfo "$mode,$blob,$first"
   t=$(gi write-tree)
-  c1=$(g commit-tree "$t" -p "$parent" -m "bench: $x with one more line")
+  c1=$(child_commit "$t" "$parent" "bench: $x with one more line")
   g update-ref "refs/heads/$branch_prefix/d$depth-open" "$c1"
   echo -e "$branch_prefix/d$depth-open\tnone"
 

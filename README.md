@@ -217,11 +217,11 @@ Measured on one laptop, with 16 test branches in each repository, up to 10,000 c
 
 | Repository | Commits | git-pare | git-trim |
 |---|---|---|---|
-| Home Assistant frontend | 24,000 | 1.1 s (1.6 s without a commit-graph) | 3.2 s (3.6 s without) |
-| Home Assistant core | 126,000 | 3.8 s (22 s without a commit-graph) | 12.5 s (15.9 s without) |
-| Linux kernel | 1,500,000 | 230 s (510 s without a commit-graph) | 48 min (44 min without) |
+| Home Assistant frontend | 24,000 | 1.1 s (1.2 s without a commit-graph) | 2.0 s (2.3 s without) |
+| Home Assistant core | 126,000 | 3.6 s (3.8 s without a commit-graph) | 4.9 s (5.7 s without) |
+| Linux kernel | 1,500,000 | 230 s (350 s without a commit-graph) | 18 min (19 min without) |
 
-These measurements are local and the tools do different work, so read them as an order of magnitude. Without a commit-graph, git-trim is faster than git-pare in Home Assistant core. [`DEVELOPING.md`](DEVELOPING.md) has the whole table, the versions and the limits.
+These measurements are local and the tools do different work, so read them as an order of magnitude. [`DEVELOPING.md`](DEVELOPING.md) has the whole table, the versions and the limits.
 
 A commit-graph makes git-pare faster, most for old branches in a repository with many commits. git writes a commit-graph during maintenance.
 

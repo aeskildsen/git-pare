@@ -5,6 +5,17 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
+/// Newer versions of git start `git maintenance run --auto` in the background
+/// after a commit or a fetch. It can write a commit-graph while a test runs,
+/// or run while the test folder is removed. These settings turn it off.
+const NO_MAINTENANCE: [(&str, &str); 5] = [
+    ("GIT_CONFIG_COUNT", "2"),
+    ("GIT_CONFIG_KEY_0", "maintenance.auto"),
+    ("GIT_CONFIG_VALUE_0", "false"),
+    ("GIT_CONFIG_KEY_1", "gc.auto"),
+    ("GIT_CONFIG_VALUE_1", "0"),
+];
+
 fn git(dir: &Path, args: &[&str]) -> String {
     git_with(dir, args, &[])
 }
@@ -18,6 +29,7 @@ fn git_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
         // Isolate the tests from the user's git configuration.
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .envs(NO_MAINTENANCE)
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
         .env("GIT_COMMITTER_NAME", "Test")
@@ -53,6 +65,8 @@ fn pare(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_git-pare"))
         .args(args)
         .arg(dir)
+        // `--fetch` runs git, and git can start maintenance in the background.
+        .envs(NO_MAINTENANCE)
         .output()
         .expect("git-pare runs")
 }
