@@ -6,7 +6,7 @@ git-pare cleans up stale branches in all your git repositories at once, includin
 
 - **Many repositories at once.** Point it at a folder such as `~/src`. It finds the repositories below it.
 - **More than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
-- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it.
+- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says how it decides, and what it never deletes.
 - **Fast.** One second for a repository with 24,000 commits, under four seconds for 126,000. See [Speed](#speed).
 
 ## Install
@@ -90,28 +90,6 @@ git branch <name> <commit>
 
 [USAGE.md](USAGE.md) has the details: every option, the output for scripts, and shallow and partial clones.
 
-## What git-pare never deletes
-
-- A branch whose changes are not on the default branch. If git-pare is not sure, it does not show the branch.
-- The default branch, `main`, `master`, `trunk` and `develop`, on your computer and on the remote. `--protect` adds names.
-- A branch that is checked out, or that a rebase or bisect is using. `--switch` can leave a checked-out branch first, if you have no uncommitted changes.
-- A branch on the remote that someone pushed to after your last fetch.
-
-git-pare can miss a stale branch. It must not show a branch with work that is not on the default branch. The tests have a case for each way that this can go wrong.
-
-git-pare does not check what happened to a change later. If a squash merge was reverted, the branch still counts as stale. You can restore it from the printed commit.
-
-## How git-pare finds a stale branch
-
-git-pare compares changes, not commit ids. It does four checks:
-
-1. **merged**: the default branch has the last commit of the branch.
-2. **rebased**: each commit of the branch has a twin on the default branch with the same change. A rebase merge or a cherry-pick gives this.
-3. **squashed**: the whole change of the branch is one commit on the default branch. A squash merge gives this.
-4. **stacked**: the branch is the lower part of a branch with one of these results. A stack of pull requests gives this when only the top one is squash-merged.
-
-[USAGE.md](USAGE.md) has the details.
-
 ## Compared with other tools
 
 **`git branch --merged`** finds only true merges. When GitHub or GitLab squash-merges or rebase-merges a pull request, the branch stays in its list. It also checks one repository at a time.
@@ -150,7 +128,8 @@ If git-pare shows or deletes a branch whose work is not on the default branch, t
 
 ## More
 
-- [`USAGE.md`](USAGE.md): every option, output for scripts, clones, and the checks in detail
+- [`USAGE.md`](USAGE.md): every option, output for scripts, and clones
+- [`HOW-IT-WORKS.md`](HOW-IT-WORKS.md): how git-pare finds a stale branch, and what it never deletes
 - [`CHANGELOG.md`](CHANGELOG.md): the changes in each release
 - [`DEVELOPING.md`](DEVELOPING.md): the toolchain, the tests, the release and the benchmark
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute
