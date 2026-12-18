@@ -3,10 +3,10 @@
 //! The check has three levels, from the strongest proof to the weakest:
 //!
 //! 1. `merged`: the branch tip is an ancestor of the base.
-//! 2. `rebased`: each commit on the branch has a commit with the same patch-id
+//! 2. `rebased`: each commit on the branch has a commit with the same change-hash
 //!    on the base. Rebase merges and cherry-picks give this result.
 //! 3. `squashed`: the full diff of the branch, from the merge base to the tip,
-//!    has the same patch-id as one commit on the base. Squash merges give this
+//!    has the same change-hash as one commit on the base. Squash merges give this
 //!    result.
 //! 4. `stacked`: the branch is part of a branch that has one of the results
 //!    above. Its tip is an ancestor of the tip of that upper branch, and the
@@ -14,17 +14,17 @@
 //!    stack of pull requests, where only the top one was squash-merged, gives
 //!    this result.
 //!
-//! A patch-id is a hash of a diff that ignores line numbers, so the same
-//! change gives the same id after it moves to a different parent. It does not
+//! A change-hash is a hash of a diff that ignores line numbers, so the same
+//! change gives the same hash after it moves to a different parent. It does not
 //! ignore whitespace, because whitespace has a meaning in some files (YAML,
 //! Python, Makefiles), and it includes the file mode.
 //! The check can miss a branch (for example, when a merge needed a conflict
 //! fix), but it does not report a branch whose change is not on the base.
 //!
 //! This module uses gitoxide. gitoxide has no `git patch-id`, so the module
-//! calculates its own id (see [`Detector::diff_patch_id`]). The ids do not
-//! agree with git, but they agree with each other, and git-pare only compares
-//! them with each other.
+//! calculates its own hash (see [`Detector::diff_change_hash`]). The hashes
+//! do not agree with git, but they agree with each other, and git-pare only
+//! compares them with each other.
 
 use anyhow::Result;
 use gix::ObjectId;
@@ -56,15 +56,15 @@ impl How {
     }
 }
 
-/// A patch-id: a 128-bit hash of a diff.
-type PatchId = u128;
+/// A change-hash: a 128-bit hash of a diff.
+type ChangeHash = u128;
 
 /// Changed file names of one commit, compared with its parent.
 type Paths = Rc<BTreeSet<Vec<u8>>>;
 
-/// Lines of context before and after each hunk that go into a patch-id, as
+/// Lines of context before and after each hunk that go into a change-hash, as
 /// in a unified diff. Without context, two small changes in different places
-/// of a file could get the same id. A hunk in a repeated place gets more
+/// of a file could get the same hash. A hunk in a repeated place gets more
 /// context (see [`context_for`]).
 const CONTEXT: u32 = 3;
 
@@ -91,12 +91,12 @@ struct FileChange {
 }
 
 /// Classifies branches of one repository. It keeps the changed files and the
-/// patch-id of each commit, because many branches share the same range of
+/// change-hash of each commit, because many branches share the same range of
 /// base commits.
 pub struct Detector {
     repo: gix::Repository,
     state: State,
-    patch_ids: HashMap<ObjectId, Option<PatchId>>,
+    change_hashes: HashMap<ObjectId, Option<ChangeHash>>,
     paths: HashMap<ObjectId, Option<Paths>>,
     /// For each rebased or squashed tip and its base: the commits of the
     /// branch, from the merge base to the tip.
@@ -115,7 +115,7 @@ impl Detector {
         Self {
             repo,
             state: State::default(),
-            patch_ids: HashMap::new(),
+            change_hashes: HashMap::new(),
             paths: HashMap::new(),
             stale_ranges: HashMap::new(),
             walked: 0,
@@ -136,10 +136,10 @@ impl Detector {
         let branch_commits = self.range(merge_base, tip)?;
         let net = self.tree_diff(Some(self.tree_of(merge_base)?), self.tree_of(tip)?)?;
         let net_paths: BTreeSet<Vec<u8>> = net.iter().map(|c| c.path.clone()).collect();
-        let net_id = self.diff_patch_id(&net)?;
+        let net_id = self.diff_change_hash(&net)?;
 
-        // Two diffs with the same patch-id change the same files. So compute
-        // the patch-id (which compares file contents) only for base commits
+        // Two diffs with the same change-hash change the same files. So compute
+        // the change-hash (which compares file contents) only for base commits
         // whose file names can match. This is much faster on a long history.
         // A rebased commit changes a subset of the files that the branch
         // commits change; a squash commit changes the same files as the net
@@ -161,7 +161,7 @@ impl Detector {
             let rebase_match = can_be_rebased && paths.is_subset(&branch_paths);
             let squash_match = *paths == net_paths;
             if (rebase_match || squash_match)
-                && let Some(id) = self.commit_patch_id(oid)?
+                && let Some(id) = self.commit_change_hash(oid)?
             {
                 on_base.insert(id);
             }
@@ -173,7 +173,7 @@ impl Detector {
         if can_be_rebased {
             let mut all_found = true;
             for oid in &branch_commits {
-                match self.commit_patch_id(*oid)? {
+                match self.commit_change_hash(*oid)? {
                     Some(id) if on_base.contains(&id) => {}
                     _ => {
                         all_found = false;
@@ -394,7 +394,7 @@ impl Detector {
             }
         }
         // The diff visits the trees breadth first; sort so that the same
-        // changes always give the same patch-id.
+        // changes always give the same change-hash.
         out.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(out)
     }
@@ -421,17 +421,17 @@ impl Detector {
         Ok(p)
     }
 
-    /// The patch-id of one commit against its parent. A merge commit or an
-    /// empty commit has no patch-id.
-    fn commit_patch_id(&mut self, oid: ObjectId) -> Result<Option<PatchId>> {
-        if let Some(id) = self.patch_ids.get(&oid) {
+    /// The change-hash of one commit against its parent. A merge commit or an
+    /// empty commit has no change-hash.
+    fn commit_change_hash(&mut self, oid: ObjectId) -> Result<Option<ChangeHash>> {
+        if let Some(id) = self.change_hashes.get(&oid) {
             return Ok(*id);
         }
         let id = match self.commit_diff(oid)? {
-            Some(diff) => self.diff_patch_id(&diff)?,
+            Some(diff) => self.diff_change_hash(&diff)?,
             None => None,
         };
-        self.patch_ids.insert(oid, id);
+        self.change_hashes.insert(oid, id);
         Ok(id)
     }
 
@@ -444,12 +444,12 @@ impl Detector {
     ///
     /// An empty diff matches every other empty diff, so it proves nothing and
     /// gives `None`. A diff with a change in a place that the file repeats gives
-    /// `None` too (see `PatchHasher::text_diff`).
-    fn diff_patch_id(&self, diff: &[FileChange]) -> Result<Option<PatchId>> {
+    /// `None` too (see `ChangeHasher::text_diff`).
+    fn diff_change_hash(&self, diff: &[FileChange]) -> Result<Option<ChangeHash>> {
         if diff.is_empty() {
             return Ok(None);
         }
-        let mut h = PatchHasher::new();
+        let mut h = ChangeHasher::new();
         for change in diff {
             h.bytes(b"file", &change.path);
             let kind = |side: Option<Side>| side.map_or(0, |s| s.kind as u16).to_le_bytes();
@@ -503,7 +503,7 @@ fn hunks(old: &[u8], new: &[u8]) -> Vec<(Range<u32>, Range<u32>)> {
 /// The number of context lines to hash around a hunk. It is [`CONTEXT`] if
 /// the removed lines and that context occur once in the old file. If they
 /// occur more than once (a snapshot file or a run of closing braces), the same
-/// change in another place would have the same patch-id. Then the context
+/// change in another place would have the same change-hash. Then the context
 /// grows, step by step, until the place is clear. `None` if it is not clear
 /// with the widest context. A hunk at the start or at the end of the file has
 /// fewer context lines, and its place is clear.
@@ -551,10 +551,10 @@ impl Blob {
 
 /// Two 64-bit hashers with different start states, together a 128-bit hash.
 /// The standard hasher is not stable between Rust versions, but git-pare only
-/// compares ids from the same run.
-struct PatchHasher(DefaultHasher, DefaultHasher);
+/// compares hashes from the same run.
+struct ChangeHasher(DefaultHasher, DefaultHasher);
 
-impl PatchHasher {
+impl ChangeHasher {
     fn new() -> Self {
         let a = DefaultHasher::new();
         let mut b = DefaultHasher::new();
@@ -580,7 +580,7 @@ impl PatchHasher {
     /// Hashes the line diff of two versions of a file. Returns false if the
     /// place of a change is not clear: the lines around it occur more than
     /// once in the old file. The same change in another place of that file
-    /// would then give the same hash, so the diff must not get a patch-id.
+    /// would then give the same hash, so the diff must not get a change-hash.
     fn text_diff(&mut self, old: &[u8], new: &[u8]) -> bool {
         let input = InternedInput::new(byte_lines(old), byte_lines(new));
         let diff = Diff::compute(Algorithm::Histogram, &input);
@@ -609,7 +609,7 @@ impl PatchHasher {
         true
     }
 
-    fn finish(&self) -> PatchId {
+    fn finish(&self) -> ChangeHash {
         (u128::from(self.0.finish()) << 64) | u128::from(self.1.finish())
     }
 }

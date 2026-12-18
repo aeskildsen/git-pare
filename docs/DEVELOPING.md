@@ -83,7 +83,7 @@ The table shows the mean time of three runs after one warm-up run, and the peak 
 How to read it:
 
 - All numbers are from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
-- The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by patch-id. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
+- The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by change-hash. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
 - The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
 - Each commit of a test branch has a date one second after its parent, as in a real repository. The dates matter without a commit-graph: git searches the history by commit date, and a branch commit that is older than the history under it makes the search slower. The same dates apply to both tools.
 - The kernel is a stress test. Each tool needs several GB of memory there.
