@@ -20,7 +20,7 @@ This page has the details that the [README](../README.md) leaves out: every opti
 
 git-pare compares each branch with the base branch. Without `--base`, the base branch is the [default branch](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-set-head) of the repository: the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
 
-The base branch has two parts: the local branch, and `origin/<base>`. A branch is stale if one of them contains its changes. After a merge on the forge, the local branch is frequently behind the remote.
+The base branch has two parts: the local branch, and `origin/<base>`. A branch is [stale](IMPLEMENTATION.md#finding-stale-branches) if one of them contains its changes. After a merge on the forge, the local branch is frequently behind the remote.
 
 ## Protected branches
 

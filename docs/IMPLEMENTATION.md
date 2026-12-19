@@ -4,6 +4,8 @@ This document outlines how git-pare detects stale git branches and how it protec
 
 ## Finding stale branches
 
+A branch is _stale_ if the base branch already has all of its changes. The changes can reach the base branch by a merge, a rebase, a squash merge, or as part of a stack. git-pare finds this with the four checks below. It does not check whether the changes are still there after later commits on the base branch (see [Limitations](#limitations)).
+
 git-pare compares commits and branches by something called a _change-hash_. Like git's [patch-id](https://git-scm.com/docs/git-patch-id), a change-hash identifies a set of changes by way of hashing a diff. But unlike git's patch-id, git-pare calculates change-hashes including the file mode, the exact lines with some lines of context, and whitespace (which is significant in languages like Python and YAML).
 
 git-pare compares each branch with the _base branch_. This is the [default branch](USAGE.md#the-base-branch) of the repository, unless you choose another branch with `--base`.

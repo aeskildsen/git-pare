@@ -1,6 +1,6 @@
 # git-pare
 
-git-pare cleans up stale branches in all your git repositories at once, including the squash-merged and rebased ones that `git branch --merged` misses.
+git-pare cleans up [stale branches](docs/IMPLEMENTATION.md#finding-stale-branches) in all your git repositories at once, including the squash-merged and rebased ones that `git branch --merged` misses.
 
 ![git-pare lists the stale branches of a repository and deletes them](docs/demo/basic.gif)
 
