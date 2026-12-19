@@ -42,6 +42,13 @@ enum ColorWhen {
 /// Each PATH is a repository, or a directory to search for repositories.
 /// git-pare reads only local refs; use --fetch, or run `git fetch` first, to
 /// compare with the newest remote state.
+///
+/// A branch is stale if the base branch already has all of its changes. The
+/// base branch is the default branch of the repository, unless you use --base.
+/// git-pare never deletes the base branch, the checked-out branch (unless you
+/// use --switch) or a protected branch.
+///
+/// The details are in https://github.com/aeskildsen/git-pare/tree/main/docs
 #[derive(Parser)]
 #[command(version)]
 struct Cli {

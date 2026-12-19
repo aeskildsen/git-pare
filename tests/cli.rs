@@ -1795,3 +1795,17 @@ fn says_that_a_branch_has_no_commits_of_its_own() {
     assert!(deleted.contains("no commits of its own"), "{deleted}");
     assert!(git(d, &["branch", "--list", "wip"]).is_empty());
 }
+
+#[test]
+fn the_manual_page_in_the_repository_is_up_to_date() {
+    let out = Command::new(env!("CARGO_BIN_EXE_git-pare"))
+        .arg("--man")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let file = include_str!("../man/git-pare.1");
+    assert!(
+        String::from_utf8(out.stdout).unwrap() == file,
+        "man/git-pare.1 is out of date: run `just man`"
+    );
+}

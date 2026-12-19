@@ -41,7 +41,7 @@ The [releases page](https://github.com/aeskildsen/git-pare/releases) also has an
 
 `git pare --version` shows the version. [CHANGELOG.md](CHANGELOG.md) lists the changes.
 
-`git pare --help` needs the manual page. The Nix package installs it. After another install, run `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, use `git pare -h` or `git-pare --help`.
+`git pare --help` needs the manual page. The Nix package installs it, and each archive on the releases page has it as `git-pare.1`. After another install, run `git pare --man | install -D /dev/stdin ~/.local/share/man/man1/git-pare.1`. Without the page, use `git pare -h` or `git-pare --help`.
 
 ## Use
 

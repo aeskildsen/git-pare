@@ -19,5 +19,7 @@ targets = [
 ]
 # A pull request only plans the release. It builds nothing.
 pr-run-mode = "plan"
+# Each archive also has the manual page. See `just man`.
+include = ["man/git-pare.1"]
 # The installers do not update git-pare. A user runs the installer again.
 install-updater = false

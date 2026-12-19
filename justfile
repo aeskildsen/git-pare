@@ -17,6 +17,10 @@ demo:
     cargo build --release
     vhs docs/demo/basic.tape
 
+# Write the manual page to man/git-pare.1. Run it after a change to the options or the version.
+man:
+    cargo run --quiet -- --man > man/git-pare.1
+
 # Create a local release tag with just release x.y.z
 release $VERSION:
     #!/usr/bin/env bash
@@ -45,6 +49,10 @@ release $VERSION:
 
     grep -q "^## \[${VERSION}\]" CHANGELOG.md \
         || fail "CHANGELOG.md has no section for ${VERSION}"
+
+    # The release archives contain man/git-pare.1, so it must show this version.
+    cargo run --quiet --locked -- --man | diff -q - man/git-pare.1 > /dev/null \
+        || fail "man/git-pare.1 is out of date: run just man"
 
     ! git show-ref --tags --verify --quiet "refs/tags/v${VERSION}" \
         || fail "Tag v${VERSION} already exists"

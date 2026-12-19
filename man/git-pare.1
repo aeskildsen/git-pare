@@ -1,0 +1,69 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH git-pare 1  "git-pare 0.4.1" 
+.SH NAME
+git\-pare \- List local git branches that are already merged into the base branch, also by rebase or squash merge
+.SH SYNOPSIS
+\fBgit\-pare\fR [\fB\-d\fR|\fB\-\-delete\fR] [\fB\-s\fR|\fB\-\-switch\fR] [\fB\-f\fR|\fB\-\-fetch\fR] [\fB\-r\fR|\fB\-\-remotes\fR] [\fB\-b\fR|\fB\-\-base\fR] [\fB\-\-protect\fR] [\fB\-\-unprotect\fR] [\fB\-\-depth\fR] [\fB\-\-color\fR] [\fB\-\-man\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIPATHS\fR] 
+.SH DESCRIPTION
+List local git branches that are already merged into the base branch, also by rebase or squash merge.
+.PP
+Each PATH is a repository, or a directory to search for repositories. git\-pare reads only local refs; use \-\-fetch, or run `git fetch` first, to compare with the newest remote state.
+.PP
+A branch is stale if the base branch already has all of its changes. The base branch is the default branch of the repository, unless you use \-\-base. git\-pare never deletes the base branch, the checked\-out branch (unless you use \-\-switch) or a protected branch.
+.PP
+The details are in https://github.com/aeskildsen/git\-pare/tree/main/docs
+.SH OPTIONS
+.TP
+\fB\-d\fR, \fB\-\-delete\fR
+Delete the branches that git\-pare finds. A branch that is checked out stays
+.TP
+\fB\-s\fR, \fB\-\-switch\fR
+With \-\-delete: if the branch of the worktree at PATH is stale, switch it to the base branch first, then delete the stale branch. git\-pare does not switch a worktree with changes that are not committed
+.TP
+\fB\-f\fR, \fB\-\-fetch\fR
+Fetch from the remote origin before the check, so that a merge on the forge is visible although the local base branch is behind. git\-pare changes only the remote\-tracking refs, not the local branches
+.TP
+\fB\-r\fR, \fB\-\-remotes\fR
+Also check the branches of the remote origin, from the last fetch. With \-\-delete, delete them on the remote. A remote branch that changed after the last fetch stays
+.TP
+\fB\-b\fR, \fB\-\-base\fR \fI<BRANCH>\fR
+Use this branch as the base branch, not the default branch
+.TP
+\fB\-\-protect\fR \fI<NAMES>\fR
+Never delete the branches that match these names. A name can have `*` (any characters) and `?` (one character); separate names with a comma. git\-pare already protects the default branch and the branches main, master, trunk and develop
+.TP
+\fB\-\-unprotect\fR \fI<NAMES>\fR
+Allow git\-pare to delete the branches that match these names, although git\-pare protects them without this option. A name from \-\-protect stays protected
+.TP
+\fB\-\-depth\fR \fI<DEPTH>\fR [default: 2]
+How many directory levels below each PATH to search for repositories
+.TP
+\fB\-\-color\fR \fI<WHEN>\fR [default: auto]
+When to colour the output
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+auto: Colour on a terminal, if the NO_COLOR variable is not set
+.IP \(bu 2
+always: Always colour, and always use the layout for a terminal
+.IP \(bu 2
+never: Never colour
+.RE
+.TP
+\fB\-\-man\fR
+Write the manual page in roff format to stdout, and do nothing else. `git pare \-\-help` opens this page if man finds it
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+[\fIPATHS\fR] [default: .]
+Repositories, or directories that contain repositories
+.SH VERSION
+v0.4.1

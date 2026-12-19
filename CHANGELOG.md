@@ -4,6 +4,11 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+### Added
+
+- The archives on the releases page contain the manual page as `git-pare.1`.
+- The manual page tells what a stale branch is, which base branch git-pare uses and which branches it never deletes.
+
 ## [0.4.1] - 2026-12-19
 
 ### Changed
