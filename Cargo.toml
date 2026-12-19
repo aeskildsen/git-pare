@@ -3,11 +3,11 @@ name = "git-pare"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Find and delete git branches that are already merged, also by squash or rebase"
+description = "Find and delete stale git branches in many repositories at once, including squash-merged and rebased ones"
 license = "MIT"
 repository = "https://github.com/aeskildsen/git-pare"
 readme = "README.md"
-keywords = ["git", "branch", "cli", "squash"]
+keywords = ["git", "branch", "cleanup", "stale", "squash"]
 categories = ["command-line-utilities", "development-tools"]
 # The recordings, the benchmark and the release setup are for the repository;
 # the crate does not need them.
