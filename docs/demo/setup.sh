@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Makes the repositories that the demo recordings use, in the folder $1:
+# Makes the repository that the demo recording uses, in the folder $1:
 #
 #   $1/code/api   a repository with merged, rebased, squashed and stacked
 #                 branches, and one branch that is not merged
-#   $1/code/web   a second repository, and its remote
 #
 # The commit dates are relative to now, so the age column of git-pare is the
 # same on each run. The script uses only git.
@@ -72,28 +71,3 @@ commit search.py "def search(q): return []" "Start search" 6
 git checkout -q main
 commit src.py "def health(): return 'ok'" "Add a health check" 3
 git push -q origin main
-
-new_repo web
-commit README.md "# web" "Start the web app" 70
-git push -q origin main
-git checkout -q -b feat/header
-commit header.html "<h1>Title</h1>" "Add the header" 20
-git checkout -q main
-ago 18
-git merge -q --squash feat/header >/dev/null
-git commit -q -m "Add the header (#3)"
-git push -q origin main
-git checkout -q -b feat/footer
-commit footer.html "<footer>2026</footer>" "Add the footer" 8
-git push -q origin feat/footer
-git checkout -q main
-git branch -q fix/css
-ago 5
-git switch -q -c feat/menu main
-commit menu.html "<nav>menu</nav>" "Start the menu" 5
-git checkout -q main
-ago 2
-git merge -q --squash feat/footer >/dev/null
-git commit -q -m "Add the footer (#4)"
-git push -q origin main
-git checkout -q feat/footer

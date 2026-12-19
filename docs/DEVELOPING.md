@@ -83,7 +83,7 @@ The table shows the mean time of three runs after one warm-up run, and the peak 
 How to read it:
 
 - All numbers are from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
-- The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by patch-id. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
+- The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by change-hash. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
 - The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
 - Each commit of a test branch has a date one second after its parent, as in a real repository. The dates matter without a commit-graph: git searches the history by commit date, and a branch commit that is older than the history under it makes the search slower. The same dates apply to both tools.
 - The kernel is a stress test. Each tool needs several GB of memory there.
@@ -102,11 +102,11 @@ A line that starts with `DANGER` is a branch that git-pare finds and git does no
 
 ## Demo recordings
 
-`demo/basic.gif` and `demo/advanced.gif` in the README are recordings of the real program. [VHS](https://github.com/charmbracelet/vhs) makes them from `demo/basic.tape` and `demo/advanced.tape`. `demo/setup.sh` makes the repositories that the recordings use, in `/tmp/git-pare-demo`, with only git.
+`docs/demo/basic.gif` in the README is a recording of the real program. [VHS](https://github.com/charmbracelet/vhs) makes it from `docs/demo/basic.tape`. `docs/demo/setup.sh` makes the repository that the recording uses, in `/tmp/git-pare-demo`, with only git.
 
 ```sh
 nix develop -c just demo
 ```
 
-Run it again after a change to the output of git-pare, and commit the new GIFs. The commit dates are relative to the time of the run, so the ages are the same each time, but the ids of the deleted commits change, and so do the bytes of the GIFs. VHS needs ttyd and ffmpeg; the Nix dev shell has them.
+Run it again after a change to the output of git-pare, and commit the new GIF. The commit dates are relative to the time of the run, so the ages are the same each time, but the ids of the deleted commits change, and so do the bytes of the GIF. VHS needs ttyd and ffmpeg; the Nix dev shell has them.
 

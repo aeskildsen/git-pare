@@ -11,7 +11,7 @@ keywords = ["git", "branch", "cli", "squash"]
 categories = ["command-line-utilities", "development-tools"]
 # The recordings, the benchmark and the release setup are for the repository;
 # the crate does not need them.
-exclude = ["demo/", "bench/", ".github/", ".tailor.yml", ".envrc", "dist-workspace.toml"]
+exclude = ["docs/demo/", "bench/", ".github/", ".tailor.yml", ".envrc", "dist-workspace.toml"]
 
 [dependencies]
 anyhow = "1.0.105"

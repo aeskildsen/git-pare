@@ -1,6 +1,6 @@
 # The basic recording: list the stale branches of one repository, then delete
-# them. Regenerate with `just demo` (see DEVELOPING.md).
-Output demo/basic.gif
+# them. Regenerate with `just demo` (see docs/DEVELOPING.md).
+Output docs/demo/basic.gif
 
 Set Shell bash
 Set FontSize 18
@@ -12,7 +12,7 @@ Set Theme "Catppuccin Mocha"
 
 Hide
 Type "export PATH=$PWD/target/release:$PATH PS1='$ ' GIT_CONFIG_GLOBAL=/dev/null" Enter
-Type "demo/setup.sh /tmp/git-pare-demo && cd /tmp/git-pare-demo/code/api && clear" Enter
+Type "docs/demo/setup.sh /tmp/git-pare-demo && cd /tmp/git-pare-demo/code/api && clear" Enter
 Sleep 2s
 Show
 

@@ -536,7 +536,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
                 // git branch <name> <tip>
                 Ok(()) => result.deleted.push(Deleted {
                     found,
-                    tip: short_id(c.tip),
+                    tip: short_id(&repo, c.tip),
                 }),
                 Err(e) => {
                     result
@@ -564,7 +564,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             match outcome.get(&branch) {
                 Some(Ok(())) => result.deleted.push(Deleted {
                     found,
-                    tip: short_id(tip),
+                    tip: short_id(&repo, tip),
                 }),
                 Some(Err(why)) => {
                     result.errors.push(format!(
@@ -622,8 +622,14 @@ fn has_commit_graph(repo: &gix::Repository) -> bool {
     }
 }
 
-fn short_id(id: ObjectId) -> String {
-    id.to_string()[..10].to_owned()
+/// The abbreviated id of a commit, as `git log --oneline` shows it: the length
+/// follows `core.abbrev` and the size of the repository, and is long enough to
+/// be unique. If gix cannot abbreviate the id, this gives 10 characters.
+fn short_id(repo: &gix::Repository, id: ObjectId) -> String {
+    use gix::prelude::ObjectIdExt;
+    id.attach(repo)
+        .shorten()
+        .map_or_else(|_| id.to_string()[..10].to_owned(), |p| p.to_string())
 }
 
 /// Fetches from the remote with `git fetch`, so that the SSH and credential
