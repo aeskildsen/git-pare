@@ -125,7 +125,7 @@ To keep a commit-graph up to date, run `git maintenance start` in the repository
 
 git-pare has been developed with the assistance of large language models. To ensure that git-pare works reliably and does what it says, these checks have been implemented:
 
-- Integration tests that build scratch repositories with git and ensure git-pare only finds the branches that are actually stale.
+- Integration tests that build scratch repositories with git and ensure git-pare only finds the branches that are [actually stale](docs/IMPLEMENTATION.md#finding-stale-branches).
 - A benchmark on real open source repositories. It builds merged, rebased, squashed and open test branches and checks that git-pare finds the right ones. See [DEVELOPING.md](docs/DEVELOPING.md).
 - git-pare's behaviour is read-only by default, common branch names are protected by default, and commit hashes are printed for each deleted branch.
 
