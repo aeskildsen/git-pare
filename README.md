@@ -4,10 +4,10 @@ git-pare cleans up stale branches in all your git repositories at once, includin
 
 ![git-pare lists the stale branches of a repository and deletes them](docs/demo/basic.gif)
 
-- **Many repositories at once.** Point it at a folder such as `~/src`. It finds the repositories below it.
-- **More than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
-- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on the default branch. It prints the last commit of each deleted branch, so you can restore it. [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) says how it decides, and what it never deletes.
-- **Fast.** One second for a repository with 24,000 commits, under four seconds for 126,000. See [Speed](#speed).
+- **Handles multiple repositories in one go.** Point it at a folder such as `~/src`. It finds the repositories below it.
+- **Finds more than `git branch --merged`.** It finds merged, rebased and squash-merged branches, and the lower branches of a stack of pull requests. The branches need no upstream.
+- **Works fast.** Small repositories take milliseconds, and it was faster than git-trim in every repository we benchmarked. See [Performance](#performance).
+- **Safe by default.** It shows branches and changes nothing until you add `--delete`. It never deletes a branch whose changes are not on its base branch (the [default branch](docs/USAGE.md#the-base-branch), unless you use `--base`). It prints the last commit of each deleted branch, so you can restore it. [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) says how it decides, and what it never deletes.
 
 ## Install
 
@@ -72,10 +72,10 @@ git-pare reads only your local copy of the remote. Add `--fetch` to get the newe
 | Option | What it does |
 |---|---|
 | `-d`, `--delete` | Delete the stale branches. |
-| `-s`, `--switch` | With `--delete`: if the checked-out branch is stale, switch to the default branch first. |
+| `-s`, `--switch` | With `--delete`: if the checked-out branch is stale, switch to the base branch first. |
 | `-f`, `--fetch` | Run `git fetch origin` first. |
 | `-r`, `--remotes` | Also check the branches on `origin`. With `--delete`, delete them there. |
-| `-b`, `--base <BRANCH>` | Compare with this branch, not with the default branch. |
+| `-b`, `--base <BRANCH>` | Use this branch as the base branch, not the default branch. |
 | `--protect`, `--unprotect` | Add names to the list of branches that are never deleted, or take names out. |
 | `--depth <N>` | How many folder levels to search. The default is 2. |
 | `--color <WHEN>` | `auto`, `always` or `never`. |
@@ -88,49 +88,58 @@ git branch <name> <commit>
 
 [USAGE.md](docs/USAGE.md) has the details: every option, the output for scripts, and shallow and partial clones.
 
-## Compared with other tools
+## Comparison with other tools
 
-**`git branch --merged`** finds only true merges. When GitHub or GitLab squash-merges or rebase-merges a pull request, the branch stays in its list. It also checks one repository at a time.
+**[`git branch --merged`](https://git-scm.com/docs/git-branch#Documentation/git-branch.txt---mergedcommit)** finds only branches whose commits are also on the base branch. When a Git forge such as GitHub or GitLab squash-merges or rebase-merges a pull request, those merged branches will not be found by `git branch --merged`. It checks one repository at a time.
 
-**[git-trim](https://github.com/foriequal0/git-trim)** solves the same problem for one repository, with questions before it deletes. In December 2026, the differences are:
+**[git-trim](https://github.com/foriequal0/git-trim)** solves the same problem as git-pare, but for one repository per invocation, with questions before it deletes. In December 2026, the differences between git-pare and git-trim are:
 
 - git-pare checks a whole folder of repositories in one run. git-trim checks one.
 - git-pare checks every local branch. git-trim is built around branches that have an upstream.
 - git-pare only shows branches until you add `--delete`. git-trim asks first, and `--dry-run` only shows.
 - git-pare has tab-separated output for scripts. git-trim is interactive.
-- git-trim supports several base branches (git-flow) and fork workflows. git-pare uses one default branch and the remote `origin`.
+- git-trim supports several base branches (git-flow) and fork workflows. git-pare uses one base branch and the remote `origin`.
+- git-pare and git-trim both perform quite efficiently. See [Performance](#performance) for a comparison.
 
-Use git-trim for git-flow or a fork workflow. Use git-pare to clean up many repositories at once, or when the branches have no upstream.
+You may wish to use git-trim for git-flow or a fork workflow. git-pare is particularly useful in cleaning up many repositories at once, or when the branches have no upstream.
 
-## Speed
+## Performance
 
-git-pare uses [gitoxide](https://github.com/GitoxideLabs/gitoxide) and checks repositories in parallel. A repository with new branches takes milliseconds. On one laptop, with old test branches, it took 1.1 seconds for the Home Assistant frontend (24,000 commits) and 3.6 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local, so read them as a rough guide. [DEVELOPING.md](docs/DEVELOPING.md#benchmark) has the table, the versions and the limits.
+git-pare uses [gitoxide](https://github.com/GitoxideLabs/gitoxide) and checks repositories in parallel. In most everyday situations, runtime for git-pare on a repository with recent branches will be in the milliseconds range.
 
-A commit-graph file makes git-pare faster in a large repository with old branches. A new clone has none. To write one:
+In a test on one laptop, with years old branches created for the purpose of testing, git-pare's stale branch detection took 1.1 seconds for the Home Assistant frontend (24,000 commits) and 3.6 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local and not thoroughly tested on different hardware, so read them as a rough guide. See the benchmark documentation in [DEVELOPING.md](docs/DEVELOPING.md#benchmark) for further details.
+
+### Performance optimisation with git's commit-graph
+
+A [commit-graph](https://git-scm.com/docs/git-commit-graph) improves the performance of git-pare. This mostly matters in large repositories with old branches.
+
+A freshly cloned repo usually doesn't have a commit-graph. To write one:
 
 ```sh
 git commit-graph write --reachable
 ```
 
-To keep it up to date, run `git maintenance start` in the repository. If git-pare checks more than 5000 commits without a commit-graph, it prints this advice on stderr.
+To keep a commit-graph up to date, run `git maintenance start` in the repository. If git-pare checks more than 5000 commits in a repo without a commit-graph, it prints this advice on stderr.
 
-## How it is made
+## LLM usage in the development of git-pare
 
-AI agents write most of the code. These checks keep the result safe:
+git-pare has been developed with the assistance of large language models. To ensure that git-pare works reliably and does what it says, these checks have been implemented:
 
-- Integration tests that build scratch repositories with the git command.
+- Integration tests that build scratch repositories with git and ensure git-pare only finds the branches that are actually stale.
 - A benchmark on real open source repositories. It builds merged, rebased, squashed and open test branches and checks that git-pare finds the right ones. See [DEVELOPING.md](docs/DEVELOPING.md).
-- Read-only behaviour by default, protected branch names, and a printed commit for each deleted branch.
+- git-pare's behaviour is read-only by default, common branch names are protected by default, and commit hashes are printed for each deleted branch.
 
-If git-pare shows or deletes a branch whose work is not on the default branch, that is a bug. Please open an issue with the commands that cause it.
+If git-pare shows or deletes a branch whose work is not on the base branch, that is a bug. Please open an issue with the commands that cause it.
 
-## More
+## Documentation
 
-- [`USAGE.md`](docs/USAGE.md): every option, output for scripts, and clones
-- [`IMPLEMENTATION.md`](docs/IMPLEMENTATION.md): how git-pare finds a stale branch, and what it never deletes
+Beyond this document, git-pare is documented by the following sources:
+
+- [`USAGE.md`](docs/USAGE.md): every CLI option, output for scripts, and clones
+- [`IMPLEMENTATION.md`](docs/IMPLEMENTATION.md): how git-pare finds a stale branch and which safeguards are put into place to avoid unattended deletes
 - [`CHANGELOG.md`](CHANGELOG.md): the changes in each release
-- [`DEVELOPING.md`](docs/DEVELOPING.md): the toolchain, the tests, the release and the benchmark
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute
+- [`DEVELOPING.md`](docs/DEVELOPING.md): toolchain, tests, release procedure, and benchmarks
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to contribute to this project
 
 ## Licence
 

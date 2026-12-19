@@ -36,7 +36,7 @@ enum ColorWhen {
     Never,
 }
 
-/// List local git branches that are already merged into the default branch,
+/// List local git branches that are already merged into the base branch,
 /// also by rebase or squash merge.
 ///
 /// Each PATH is a repository, or a directory to search for repositories.
@@ -61,7 +61,7 @@ struct Cli {
     switch: bool,
 
     /// Fetch from the remote origin before the check, so that a merge on the
-    /// forge is visible although the local default branch is behind. git-pare
+    /// forge is visible although the local base branch is behind. git-pare
     /// changes only the remote-tracking refs, not the local branches.
     #[arg(short, long)]
     fetch: bool,
@@ -72,7 +72,7 @@ struct Cli {
     #[arg(short, long)]
     remotes: bool,
 
-    /// Compare with this branch, not with the default branch.
+    /// Use this branch as the base branch, not the default branch.
     #[arg(short, long, value_name = "BRANCH")]
     base: Option<String>,
 
