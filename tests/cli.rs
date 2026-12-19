@@ -1053,7 +1053,7 @@ fn failed_delete_does_not_hide_the_other_deletes() {
 }
 
 #[test]
-fn remotes_keeps_branch_that_only_the_local_base_contains() {
+fn remote_keeps_branch_that_only_the_local_base_contains() {
     let upstream = TempDir::new().unwrap();
     let up = upstream.path();
     git(up, &["init", "-q", "--bare", "-b", "main"]);
@@ -1217,7 +1217,7 @@ fn lines(out: &Output) -> Vec<String> {
 }
 
 #[test]
-fn remotes_lists_remote_branches() {
+fn remote_lists_remote_branches() {
     let (_up, clone) = squashed_on_remote();
     let cl = clone.path();
     assert_eq!(lines(&pare(cl, &[])), vec!["feat squashed"]);
@@ -1229,7 +1229,7 @@ fn remotes_lists_remote_branches() {
 }
 
 #[test]
-fn remotes_delete_removes_branch_on_remote() {
+fn remote_delete_removes_branch_on_remote() {
     let (upstream, clone) = squashed_on_remote();
     let (up, cl) = (upstream.path(), clone.path());
 
@@ -1252,7 +1252,7 @@ fn remotes_delete_removes_branch_on_remote() {
 }
 
 #[test]
-fn remotes_delete_keeps_branch_that_changed_after_fetch() {
+fn remote_delete_keeps_branch_that_changed_after_fetch() {
     let (upstream, clone) = squashed_on_remote();
     let (up, cl) = (upstream.path(), clone.path());
 

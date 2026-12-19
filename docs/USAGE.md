@@ -55,15 +55,15 @@ The fetch changes only the remote-tracking refs. It does not move or pull a loca
 
 `--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local base branch and deletes the branch. The local base branch stays behind `<base remote>/<base>`. Run `git pull` after this.
 
-## Forks
-
-In a fork, the remote `origin` is your copy and the project is another remote, for example `upstream`. A pull request merges on the project, so the base branch must come from there: `git pare --base-remote upstream --fetch`. To clean up your copy as well, add `--remote origin`. git-pare then compares the branches of the fork with `upstream/<base>` and, with `--delete`, deletes them on `origin` only.
-
 ## Delete on the remote
 
 `--remote <NAME> --delete` deletes the branches on the remote `<NAME>` with `git push`. git-pare checks them against the base remote, so the two can be different remotes. git-pare only reads from the base remote and never deletes there. `--remote` needs a name, and git-pare stops with an error for a repository that does not have that remote. Your SSH and credential configuration apply. For this function and for `--switch`, git-pare needs the `git` command.
 
 Each deletion has a lease on the commit that git-pare checked. If a person pushed to the branch after your last fetch, the remote does not delete the branch. git-pare then shows an error.
+
+## Forks
+
+In a fork, the remote `origin` is your copy and the project is another remote, for example `upstream`. A pull request merges on the project, so the base branch must come from there: `git pare --base-remote upstream --fetch`. To clean up your copy as well, add `--remote origin`. git-pare then compares the branches of the fork with `upstream/<base>` and, with `--delete`, deletes them on `origin` only.
 
 ## Switch away from a stale branch
 

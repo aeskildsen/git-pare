@@ -829,7 +829,7 @@ fn bases(repo: &gix::Repository, explicit: Option<&str>, remote: &str) -> Result
 
 /// If one base contains the other, keeps only the one that contains the
 /// other, because each check against a base is slow on a long history. This
-/// is the usual case: the local default branch is behind `origin/<default>`.
+/// is the usual case: the local default branch is behind `<base remote>/<default>`.
 fn drop_redundant_bases(repo: &gix::Repository, mut bases: Vec<Base>) -> Result<Vec<Base>> {
     if let [a, b] = &bases[..] {
         // x contains y if y is the merge base of the two.
