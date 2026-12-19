@@ -4,9 +4,12 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-19
+
 ### Changed
 
 - The commit id that git-pare prints for a deleted branch has the length that git uses, as in `git log --oneline`: 7 characters in a small repository, and more in a large one or with `core.abbrev`. It was always 10 characters.
+- Reorganised documentation throughout the repo, with a more focused readme and documentation of core implementation decisions and usage details on docs/.
 
 ## [0.4.0] - 2026-12-17
 
