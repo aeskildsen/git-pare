@@ -39,12 +39,13 @@ A change to the detection passes when all tests pass, `bench/compare.sh` shows n
 
 ## Release
 
-git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the version, and each release has a tag `v<version>`. A tag push also starts the workflow `.github/workflows/release.yml`. [dist](https://github.com/axodotdev/cargo-dist) writes it from `dist-workspace.toml`, builds the binaries for five systems, and puts them with two installer scripts on GitHub Releases. Do not edit the workflow by hand. After a change to `dist-workspace.toml`, run `dist generate` (`nix run nixpkgs#cargo-dist -- generate`) and commit the result. The version of dist must be the `cargo-dist-version` in `dist-workspace.toml`: check it with `nix run nixpkgs#cargo-dist -- --version`, because a different version writes a different workflow. A pull request runs only `dist plan`. `cargo publish` for crates.io is a separate step of the user.
+git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the version, and each release has a tag `v<version>`. A tag push also starts the workflow `.github/workflows/release.yml`. [dist](https://github.com/axodotdev/cargo-dist) writes it from `dist-workspace.toml`, builds the binaries for five systems, and puts them with two installer scripts on GitHub Releases. Do not edit the workflow by hand. After a change to `dist-workspace.toml`, run `dist generate` (`nix run nixpkgs#cargo-dist -- generate`) and commit the result. The version of dist must be the `cargo-dist-version` in `dist-workspace.toml`: check it with `nix run nixpkgs#cargo-dist -- --version`, because a different version writes a different workflow. A pull request runs only `dist plan`. `cargo publish` for crates.io is a separate step of the user (step 5 below).
 
 1. In a pull request, set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, run `just man` (the page shows the version), and move the `Unreleased` items in `CHANGELOG.md` to a section for the new version.
 2. Merge the pull request, then update the local `main`.
-3. Run `nix develop -c just release <version>`. The recipe makes the tag only if `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and `man/git-pare.1` agree with the version.
-4. Push the tag with `git push origin v<version>`.
+3. Run `nix develop -c just release <version>`. The recipe makes the tag only if `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and `man/git-pare.1` agree with the version, the `Unreleased` section of the changelog is empty, and `cargo publish --dry-run` builds the package.
+4. Push the tag with `git push origin v<version>`, and wait until the release workflow is green.
+5. Publish the crate with `cargo publish`. A published version cannot be deleted, only yanked, so publish after the release workflow succeeded. `cargo login` needs a token from crates.io once.
 
 ## Benchmark
 

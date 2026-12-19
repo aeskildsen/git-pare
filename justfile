@@ -50,12 +50,22 @@ release $VERSION:
     grep -q "^## \[${VERSION}\]" CHANGELOG.md \
         || fail "CHANGELOG.md has no section for ${VERSION}"
 
+    # An item under Unreleased that stays there is missing from the release.
+    unreleased="$(awk '/^## \[Unreleased\]/ {in_section = 1; next} /^## \[/ {in_section = 0} in_section' CHANGELOG.md)"
+    [[ -z "${unreleased//[[:space:]]/}" ]] \
+        || fail "CHANGELOG.md has items under Unreleased: move them to ${VERSION}"
+
     # The release archives contain man/git-pare.1, so it must show this version.
     cargo run --quiet --locked -- --man | diff -q - man/git-pare.1 > /dev/null \
         || fail "man/git-pare.1 is out of date: run just man"
 
     ! git show-ref --tags --verify --quiet "refs/tags/v${VERSION}" \
         || fail "Tag v${VERSION} already exists"
+
+    # Build the package as crates.io users get it. This is slow and needs the
+    # network, so it is the last check. It does not publish anything.
+    cargo publish --dry-run --locked \
+        || fail "cargo publish --dry-run failed"
 
     git tag -a "v${VERSION}" -m "v${VERSION}"
     echo "Tag v${VERSION} created on $(git rev-parse --short HEAD)"
