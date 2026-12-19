@@ -8,8 +8,9 @@ This page has the details that the [README](../README.md) leaves out: every opti
 |---|---|
 | `-d`, `--delete` | Delete the branches that git-pare finds. git-pare does not delete a branch that is checked out in a worktree. |
 | `-s`, `--switch` | With `--delete`: if the branch of the worktree at the path is stale, switch to the base branch first, then delete the stale branch. See [Switch away from a stale branch](#switch-away-from-a-stale-branch). |
-| `-f`, `--fetch` | Run `git fetch origin` in each repository before the check. See [Fetch first](#fetch-first). |
-| `-r`, `--remotes` | Also check the branches of the remote `origin`. With `--delete`, delete them on the remote. |
+| `-f`, `--fetch` | Run `git fetch` for the base remote in each repository before the check, and for the remote of `--remote`. See [Fetch first](#fetch-first). |
+| `-r`, `--remote <NAME>` | Also check the branches of the remote `<NAME>`. With `--delete`, delete them on the remote. See [Delete on the remote](#delete-on-the-remote). |
+| `--base-remote <NAME>` | The remote that gives the base branch, `origin` by default. See [The base branch](#the-base-branch). |
 | `-b`, `--base <BRANCH>` | Use this branch as the base branch, not the default branch. See [The base branch](#the-base-branch). |
 | `--protect <NAMES>` | Never delete the branches that match these names. See [Protected branches](#protected-branches). |
 | `--unprotect <NAMES>` | Allow git-pare to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
@@ -18,13 +19,13 @@ This page has the details that the [README](../README.md) leaves out: every opti
 
 ## The base branch
 
-git-pare compares each branch with the base branch. Without `--base`, the base branch is the [default branch](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-set-head) of the repository: the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
+git-pare compares each branch with the base branch. Without `--base`, the base branch is the [default branch](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-set-head) of the repository: the branch that `<base remote>/HEAD` points to. The base remote is `origin`, unless you use `--base-remote`. If that `HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
 
-The base branch has two parts: the local branch, and `origin/<base>`. A branch is [stale](IMPLEMENTATION.md#finding-stale-branches) if one of them contains its changes. After a merge on the forge, the local branch is frequently behind the remote.
+The base branch has two parts: the local branch, and `<base remote>/<base>`, for example `origin/main`. A branch is [stale](IMPLEMENTATION.md#finding-stale-branches) if one of them contains its changes. After a merge on the forge, the local branch is frequently behind the remote.
 
 ## Protected branches
 
-git-pare never deletes, and does not show, these branches: the default branch, and the branches `main`, `master`, `trunk` and `develop`. This is also true for the same branch on the remote with `--remotes`. A branch that is merged into another branch often is a long-lived branch, for example `develop` after a release, or `main` when you compare with `--base develop`. The branch of `--base` is never shown.
+git-pare never deletes, and does not show, these branches: the default branch, and the branches `main`, `master`, `trunk` and `develop`. This is also true for the same branch on the remote with `--remote`. A branch that is merged into another branch often is a long-lived branch, for example `develop` after a release, or `main` when you compare with `--base develop`. The branch of `--base` is never shown.
 
 `--protect` adds names. A name can have `*` for any characters (also `/`) and `?` for one character. Separate names with a comma: `--protect 'release/*,hotfix-?'`.
 
@@ -48,15 +49,19 @@ Errors go to stderr. The exit status is 0 if all checks and deletions are succes
 
 ## Fetch first
 
-A pull request can merge on the forge while a feature branch is still checked out and the local base branch is behind. git-pare then cannot see the merge until `origin/<base>` has the new commits. With `--fetch`, git-pare runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and git-pare needs the `git` command.
+A pull request can merge on the forge while a feature branch is still checked out and the local base branch is behind. git-pare then cannot see the merge until `<base remote>/<base>` has the new commits. With `--fetch`, git-pare runs `git fetch` for the base remote in each repository before the check, and for the remote of `--remote` if that is a different remote. Your SSH and credential configuration apply, and git-pare needs the `git` command.
 
-The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. git-pare skips a repository that has no remote `origin`. If a fetch fails (for example, no network), git-pare shows the error, checks with the refs from the last fetch, and exits with status 1. git-pare does not ask for a password.
+The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. git-pare skips the fetch of a remote that the repository does not have. If a fetch fails (for example, no network), git-pare shows the error, checks with the refs from the last fetch, and exits with status 1. git-pare does not ask for a password.
 
-`--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local base branch and deletes the branch. The local base branch stays behind `origin/<base>`. Run `git pull` after this.
+`--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local base branch and deletes the branch. The local base branch stays behind `<base remote>/<base>`. Run `git pull` after this.
+
+## Forks
+
+In a fork, the remote `origin` is your copy and the project is another remote, for example `upstream`. A pull request merges on the project, so the base branch must come from there: `git pare --base-remote upstream --fetch`. To clean up your copy as well, add `--remote origin`. git-pare then compares the branches of the fork with `upstream/<base>` and, with `--delete`, deletes them on `origin` only.
 
 ## Delete on the remote
 
-`--remotes --delete` deletes the branches on the remote with `git push`. Your SSH and credential configuration apply. For this function and for `--switch`, git-pare needs the `git` command.
+`--remote <NAME> --delete` deletes the branches on the remote `<NAME>` with `git push`. git-pare checks them against the base remote, so the two can be different remotes. git-pare only reads from the base remote and never deletes there. `--remote` needs a name, and git-pare stops with an error for a repository that does not have that remote. Your SSH and credential configuration apply. For this function and for `--switch`, git-pare needs the `git` command.
 
 Each deletion has a lease on the commit that git-pare checked. If a person pushed to the branch after your last fetch, the remote does not delete the branch. git-pare then shows an error.
 

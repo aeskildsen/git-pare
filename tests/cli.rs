@@ -856,7 +856,7 @@ fn keeps_develop_on_the_remote_by_default() {
     let clone = TempDir::new().unwrap();
     let cl = clone.path();
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
-    let out = pare(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remote", "origin", "--delete"]);
     assert!(out.status.success());
     assert_eq!(branches(up), vec!["develop", "main"]);
 }
@@ -869,7 +869,10 @@ fn unprotect_deletes_develop_on_the_remote() {
     let clone = TempDir::new().unwrap();
     let cl = clone.path();
     git(cl, &["clone", "-q", up.to_str().unwrap(), "."]);
-    let out = pare(cl, &["--remotes", "--delete", "--unprotect", "develop"]);
+    let out = pare(
+        cl,
+        &["--remote", "origin", "--delete", "--unprotect", "develop"],
+    );
     assert!(out.status.success());
     assert_eq!(branches(up), vec!["main"]);
 }
@@ -1067,7 +1070,7 @@ fn remotes_keeps_branch_that_only_the_local_base_contains() {
     git(cl, &["merge", "-q", "--no-ff", "-m", "merge", "feat"]);
     git(cl, &["fetch", "-q"]);
 
-    let out = pare(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remote", "origin", "--delete"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(branches(up), vec!["feat", "main"]);
     // The local branch is merged, so it can go.
@@ -1153,7 +1156,7 @@ fn fetch_does_not_prune_although_the_configuration_says_so() {
     git(cl, &["config", "fetch.prune", "true"]);
     git(up, &["branch", "-q", "-D", "gone"]);
 
-    let out = pare(cl, &["--fetch", "--remotes"]);
+    let out = pare(cl, &["--fetch", "--remote", "origin"]);
     assert!(out.status.success(), "{}", stderr(&out));
     // The remote-tracking branch stays: the fetch changes no ref but the
     // ones that it updates.
@@ -1220,7 +1223,7 @@ fn remotes_lists_remote_branches() {
     assert_eq!(lines(&pare(cl, &[])), vec!["feat squashed"]);
     // origin/main and origin/HEAD are not in the list.
     assert_eq!(
-        lines(&pare(cl, &["--remotes"])),
+        lines(&pare(cl, &["--remote", "origin"])),
         vec!["feat squashed", "origin/feat squashed"]
     );
 }
@@ -1230,7 +1233,7 @@ fn remotes_delete_removes_branch_on_remote() {
     let (upstream, clone) = squashed_on_remote();
     let (up, cl) = (upstream.path(), clone.path());
 
-    let out = pare(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remote", "origin", "--delete"]);
     assert!(
         out.status.success(),
         "{}",
@@ -1261,7 +1264,7 @@ fn remotes_delete_keeps_branch_that_changed_after_fetch() {
     commit(ot, "a.txt", "one\ntwo\nthree\n", "a3");
     git(ot, &["push", "-q", "origin", "feat"]);
 
-    let out = pare(cl, &["--remotes", "--delete"]);
+    let out = pare(cl, &["--remote", "origin", "--delete"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("origin/feat not deleted"), "{stderr}");
@@ -1807,5 +1810,109 @@ fn the_manual_page_in_the_repository_is_up_to_date() {
     assert!(
         String::from_utf8(out.stdout).unwrap() == file,
         "man/git-pare.1 is out of date: run `just man`"
+    );
+}
+
+/// A project repository, a fork of it (a bare repository) and a clone of the
+/// fork with the remotes `origin` (the fork) and `upstream` (the project). The
+/// clone pushed `feat` to both, the project squash-merged it but kept the
+/// branch, and the clone fetched only `upstream`, so `origin/main` is behind.
+fn squashed_on_upstream() -> (TempDir, TempDir, TempDir) {
+    let project = new_repo();
+    let pr = project.path();
+    let fork = TempDir::new().unwrap();
+    let fk = fork.path();
+    git(fk, &["clone", "-q", "--bare", pr.to_str().unwrap(), "."]);
+    let clone = TempDir::new().unwrap();
+    let cl = clone.path();
+    git(cl, &["clone", "-q", fk.to_str().unwrap(), "."]);
+    git(cl, &["remote", "add", "upstream", pr.to_str().unwrap()]);
+
+    git(cl, &["checkout", "-q", "-b", "feat"]);
+    commit(cl, "a.txt", "one\n", "a1");
+    commit(cl, "a.txt", "one\ntwo\n", "a2");
+    git(cl, &["push", "-q", "origin", "feat"]);
+    git(cl, &["push", "-q", "upstream", "feat"]);
+    git(cl, &["checkout", "-q", "main"]);
+
+    git(pr, &["merge", "-q", "--squash", "feat"]);
+    git(pr, &["commit", "-q", "-m", "squashed feat"]);
+    git(cl, &["fetch", "-q", "upstream"]);
+    (project, fork, clone)
+}
+
+#[test]
+fn only_origin_is_the_base_remote_without_options() {
+    let (_project, _fork, clone) = squashed_on_upstream();
+    // origin/main is behind, so the merge on the project is not visible.
+    assert!(lines(&pare(clone.path(), &[])).is_empty());
+}
+
+#[test]
+fn base_remote_gives_the_base_branch() {
+    let (_project, _fork, clone) = squashed_on_upstream();
+    let out = pare(clone.path(), &["--base-remote", "upstream"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(lines(&out), vec!["feat squashed"]);
+}
+
+#[test]
+fn remote_checks_the_branches_of_another_remote_against_the_base_remote() {
+    let (_project, _fork, clone) = squashed_on_upstream();
+    let out = pare(
+        clone.path(),
+        &["--base-remote", "upstream", "--remote", "origin"],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        lines(&out),
+        vec!["feat squashed", "origin/feat squashed"],
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn remote_delete_deletes_only_on_the_chosen_remote() {
+    let (project, fork, clone) = squashed_on_upstream();
+    let out = pare(
+        clone.path(),
+        &[
+            "--base-remote",
+            "upstream",
+            "--remote",
+            "origin",
+            "--delete",
+        ],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(git(fork.path(), &["branch", "--list", "feat"]).is_empty());
+    // The project keeps its branch: git-pare only reads from the base remote.
+    assert!(git(project.path(), &["branch", "--list", "feat"]).contains("feat"));
+}
+
+#[test]
+fn fetch_fetches_the_base_remote_and_the_remote_of_remote() {
+    let (project, _fork, clone) = squashed_on_upstream();
+    let cl = clone.path();
+    // A new commit on the project that the clone has not fetched.
+    git(project.path(), &["branch", "-q", "newer", "main"]);
+    let out = pare(
+        cl,
+        &["--fetch", "--base-remote", "upstream", "--remote", "origin"],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(git(cl, &["branch", "-r", "--list", "upstream/newer"]).contains("newer"));
+}
+
+#[test]
+fn remote_names_a_remote_that_does_not_exist() {
+    let repo = new_repo();
+    let out = pare(repo.path(), &["--remote", "nowhere"]);
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("no remote nowhere"),
+        "{}",
+        stderr(&out)
     );
 }

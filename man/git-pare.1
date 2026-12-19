@@ -4,7 +4,7 @@
 .SH NAME
 git\-pare \- List local git branches that are already merged into the base branch, also by rebase or squash merge
 .SH SYNOPSIS
-\fBgit\-pare\fR [\fB\-d\fR|\fB\-\-delete\fR] [\fB\-s\fR|\fB\-\-switch\fR] [\fB\-f\fR|\fB\-\-fetch\fR] [\fB\-r\fR|\fB\-\-remotes\fR] [\fB\-b\fR|\fB\-\-base\fR] [\fB\-\-protect\fR] [\fB\-\-unprotect\fR] [\fB\-\-depth\fR] [\fB\-\-color\fR] [\fB\-\-man\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIPATHS\fR] 
+\fBgit\-pare\fR [\fB\-d\fR|\fB\-\-delete\fR] [\fB\-s\fR|\fB\-\-switch\fR] [\fB\-f\fR|\fB\-\-fetch\fR] [\fB\-r\fR|\fB\-\-remote\fR] [\fB\-\-base\-remote\fR] [\fB\-b\fR|\fB\-\-base\fR] [\fB\-\-protect\fR] [\fB\-\-unprotect\fR] [\fB\-\-depth\fR] [\fB\-\-color\fR] [\fB\-\-man\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIPATHS\fR] 
 .SH DESCRIPTION
 List local git branches that are already merged into the base branch, also by rebase or squash merge.
 .PP
@@ -22,10 +22,13 @@ Delete the branches that git\-pare finds. A branch that is checked out stays
 With \-\-delete: if the branch of the worktree at PATH is stale, switch it to the base branch first, then delete the stale branch. git\-pare does not switch a worktree with changes that are not committed
 .TP
 \fB\-f\fR, \fB\-\-fetch\fR
-Fetch from the remote origin before the check, so that a merge on the forge is visible although the local base branch is behind. git\-pare changes only the remote\-tracking refs, not the local branches
+Fetch from the base remote (and from the remote of \-\-remote) before the check, so that a merge on the forge is visible although the local base branch is behind. git\-pare changes only the remote\-tracking refs, not the local branches
 .TP
-\fB\-r\fR, \fB\-\-remotes\fR
-Also check the branches of the remote origin, from the last fetch. With \-\-delete, delete them on the remote. A remote branch that changed after the last fetch stays
+\fB\-r\fR, \fB\-\-remote\fR \fI<NAME>\fR
+Also check the branches of this remote, from the last fetch. With \-\-delete, delete them on the remote. A remote branch that changed after the last fetch stays
+.TP
+\fB\-\-base\-remote\fR \fI<NAME>\fR [default: origin]
+The remote that gives the base branch: the remote copy of the base branch is NAME/<base>. git\-pare only reads from this remote
 .TP
 \fB\-b\fR, \fB\-\-base\fR \fI<BRANCH>\fR
 Use this branch as the base branch, not the default branch

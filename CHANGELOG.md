@@ -11,6 +11,8 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ### Changed
 
+- **Breaking:** `--remotes` is now `--remote <NAME>`, and it takes the name of the remote. Before, git-pare used only `origin`. `-r` still works but needs a name: `-r origin`.
+- `--base-remote <NAME>` sets the remote that gives the base branch (`origin` by default), so a fork can use `upstream`. `--fetch` fetches this remote, and the remote of `--remote`.
 - The help text and the documentation say "base branch" for the branch that git-pare compares with, and define what a stale branch is.
 
 ## [0.4.1] - 2026-12-19

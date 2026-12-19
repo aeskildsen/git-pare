@@ -73,8 +73,9 @@ git-pare reads only your local copy of the remote. Add `--fetch` to get the newe
 |---|---|
 | `-d`, `--delete` | Delete the stale branches. |
 | `-s`, `--switch` | With `--delete`: if the checked-out branch is stale, switch to the base branch first. |
-| `-f`, `--fetch` | Run `git fetch origin` first. |
-| `-r`, `--remotes` | Also check the branches on `origin`. With `--delete`, delete them there. |
+| `-f`, `--fetch` | Run `git fetch` first, for the base remote. |
+| `-r`, `--remote <NAME>` | Also check the branches on this remote. With `--delete`, delete them there. |
+| `--base-remote <NAME>` | The remote that gives the base branch (`origin` by default). Use it in a fork. |
 | `-b`, `--base <BRANCH>` | Use this branch as the base branch, not the default branch. |
 | `--protect`, `--unprotect` | Add names to the list of branches that are never deleted, or take names out. |
 | `--depth <N>` | How many folder levels to search. The default is 2. |
@@ -98,7 +99,7 @@ git branch <name> <commit>
 - git-pare checks every local branch. git-trim is built around branches that have an upstream.
 - git-pare only shows branches until you add `--delete`. git-trim asks first, and `--dry-run` only shows.
 - git-pare has tab-separated output for scripts. git-trim is interactive.
-- git-trim supports several base branches (git-flow) and fork workflows. git-pare uses one base branch and the remote `origin`.
+- git-trim supports several base branches (git-flow) and fork workflows. git-pare uses one base branch. In a fork, `--base-remote upstream` takes it from the project, see [Forks](docs/USAGE.md#forks).
 - git-pare and git-trim both perform quite efficiently. See [Performance](#performance) for a comparison.
 
 You may wish to use git-trim for git-flow or a fork workflow. git-pare is particularly useful in cleaning up many repositories at once, or when the branches have no upstream.

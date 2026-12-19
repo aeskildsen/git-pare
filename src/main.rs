@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The only remote that git-pare reads and changes.
-const REMOTE: &str = "origin";
+/// The remote that gives the base branch, if `--base-remote` is not set.
+const DEFAULT_REMOTE: &str = "origin";
 
 /// Above this number of walked commits, git-pare tells the user to write a
 /// commit-graph if the repository has none. Below it, the check is fast
@@ -67,17 +67,23 @@ struct Cli {
     #[arg(short, long, requires = "delete")]
     switch: bool,
 
-    /// Fetch from the remote origin before the check, so that a merge on the
-    /// forge is visible although the local base branch is behind. git-pare
-    /// changes only the remote-tracking refs, not the local branches.
+    /// Fetch from the base remote (and from the remote of --remote) before
+    /// the check, so that a merge on the forge is visible although the local
+    /// base branch is behind. git-pare changes only the remote-tracking refs,
+    /// not the local branches.
     #[arg(short, long)]
     fetch: bool,
 
-    /// Also check the branches of the remote origin, from the last fetch.
-    /// With --delete, delete them on the remote. A remote branch that changed
-    /// after the last fetch stays.
-    #[arg(short, long)]
-    remotes: bool,
+    /// Also check the branches of this remote, from the last fetch. With
+    /// --delete, delete them on the remote. A remote branch that changed after
+    /// the last fetch stays.
+    #[arg(short, long, value_name = "NAME")]
+    remote: Option<String>,
+
+    /// The remote that gives the base branch: the remote copy of the base
+    /// branch is NAME/<base>. git-pare only reads from this remote.
+    #[arg(long, value_name = "NAME", default_value = DEFAULT_REMOTE)]
+    base_remote: String,
 
     /// Use this branch as the base branch, not the default branch.
     #[arg(short, long, value_name = "BRANCH")]
@@ -187,7 +193,7 @@ fn main() -> ExitCode {
             let result = scan(path, &name, &cli).unwrap_or_else(|e| RepoResult {
                 errors: vec![format!(
                     "git-pare: {name}: {e:#}{}",
-                    partial_clone_note(path)
+                    partial_clone_note(path, &cli)
                 )],
                 failed: true,
                 ..Default::default()
@@ -201,6 +207,7 @@ fn main() -> ExitCode {
     let terminal = stdout.is_terminal();
     let for_person = terminal || cli.color == ColorWhen::Always;
     let painter = output::Painter {
+        remote: cli.remote.clone(),
         colour: match cli.color {
             ColorWhen::Always => true,
             ColorWhen::Never => false,
@@ -344,8 +351,8 @@ struct Candidate {
 
 impl Candidate {
     /// The branch name on the remote, without the remote prefix.
-    fn remote_name(&self) -> &str {
-        &self.name[REMOTE.len() + 1..]
+    fn remote_name(&self, remote: &str) -> &str {
+        &self.name[remote.len() + 1..]
     }
 }
 
@@ -353,28 +360,46 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     let mut repo = gix::open(path).context("cannot open repository")?;
     let mut result = RepoResult::default();
 
+    let base_remote = cli.base_remote.as_str();
+    if let Some(remote) = cli.remote.as_deref()
+        && repo.find_remote(remote).is_err()
+    {
+        bail!("no remote {remote}");
+    }
+
     // A failed fetch is not fatal: the check then uses the refs from the
     // last fetch, which can miss a branch but does not find a wrong one.
-    if cli.fetch && repo.find_remote(REMOTE).is_ok() {
-        match fetch(path) {
-            // Read the repository again, to see the new refs.
-            Ok(()) => repo = gix::open(path).context("cannot open repository")?,
-            Err(why) => {
-                result
-                    .errors
-                    .push(format!("git-pare: {name}: cannot fetch {REMOTE}: {why}"));
-                result.failed = true;
+    if cli.fetch {
+        let mut fetched = false;
+        let mut remotes = vec![base_remote];
+        remotes.extend(cli.remote.as_deref().filter(|r| *r != base_remote));
+        for remote in remotes {
+            if repo.find_remote(remote).is_err() {
+                continue;
             }
+            match fetch(path, remote) {
+                Ok(()) => fetched = true,
+                Err(why) => {
+                    result
+                        .errors
+                        .push(format!("git-pare: {name}: cannot fetch {remote}: {why}"));
+                    result.failed = true;
+                }
+            }
+        }
+        // Read the repository again, to see the new refs.
+        if fetched {
+            repo = gix::open(path).context("cannot open repository")?;
         }
     }
 
     let mut candidates = Vec::new();
-    let remote_prefix = format!("{REMOTE}/");
+    let remote_prefix = cli.remote.as_deref().map(|r| format!("{r}/"));
     let refs = repo.references()?;
     let local = refs.local_branches()?.map(|r| (r, false));
     let remote = refs.remote_branches()?.map(|r| (r, true));
     for (reference, remote) in local.chain(remote) {
-        if remote && !cli.remotes {
+        if remote && remote_prefix.is_none() {
             continue;
         }
         let reference = reference?;
@@ -386,7 +411,7 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         let Ok(name) = reference.name().shorten().to_str() else {
             continue;
         };
-        if !remote || name.starts_with(&remote_prefix) {
+        if !remote || remote_prefix.as_ref().is_some_and(|p| name.starts_with(p)) {
             candidates.push(Candidate {
                 name: name.to_owned(),
                 tip: tip.detach(),
@@ -400,14 +425,19 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     }
     candidates.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let bases = bases(&repo, cli.base.as_deref())?;
+    let bases = bases(&repo, cli.base.as_deref(), base_remote)?;
     // `--switch` changes to a local base only. It does not make a branch.
     let switch_to = bases.iter().find(|b| b.local).map(|b| b.name.clone());
     // Do not report a base, or the remote copy of a local base.
     let skip: HashSet<String> = bases
         .iter()
         .flat_map(|b| {
-            let remote_copy = b.local.then(|| format!("{REMOTE}/{}", b.name));
+            // The copy of a local base on the remote of `--remote`.
+            let remote_copy = cli
+                .remote
+                .as_deref()
+                .filter(|_| b.local)
+                .map(|r| format!("{r}/{}", b.name));
             [Some(b.name.clone()), remote_copy]
         })
         .flatten()
@@ -424,10 +454,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
     let protection = Protection::new(
         &cli.protect,
         &cli.unprotect,
-        default_branch(&repo).ok().flatten(),
+        default_branch(&repo, base_remote).ok().flatten(),
     );
     candidates.retain(|c| {
-        let name = if c.remote { c.remote_name() } else { &c.name };
+        let name = match cli.remote.as_deref() {
+            Some(remote) if c.remote => c.remote_name(remote),
+            _ => &c.name,
+        };
         !protection.protects(name)
     });
 
@@ -532,7 +565,9 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
         if !cli.delete {
             result.found.push(found);
         } else if c.remote {
-            to_delete_on_remote.push((c.remote_name().to_owned(), c.tip, found));
+            if let Some(remote) = cli.remote.as_deref() {
+                to_delete_on_remote.push((c.remote_name(remote).to_owned(), c.tip, found));
+            }
         } else if checked_out.contains(&c.name) {
             let here = head.as_ref() == Some(&c.name);
             let why = if here { switch_refused.clone() } else { None };
@@ -560,7 +595,8 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
             .iter()
             .map(|(b, tip, _)| (b.clone(), *tip))
             .collect();
-        let outcome = delete_on_remote(path, &refs).unwrap_or_else(|e| {
+        let remote = cli.remote.as_deref().unwrap_or(DEFAULT_REMOTE);
+        let outcome = delete_on_remote(path, remote, &refs).unwrap_or_else(|e| {
             // The push did not start. Give the reason for each branch.
             let why = format!("{e:#}");
             refs.iter()
@@ -575,13 +611,13 @@ fn scan(path: &Path, name: &str, cli: &Cli) -> Result<RepoResult> {
                 }),
                 Some(Err(why)) => {
                     result.errors.push(format!(
-                        "git-pare: {name}: {REMOTE}/{branch} not deleted: {why}"
+                        "git-pare: {name}: {remote}/{branch} not deleted: {why}"
                     ));
                     result.failed = true;
                 }
                 None => {
                     result.errors.push(format!(
-                        "git-pare: {name}: {REMOTE}/{branch}: no result from git push"
+                        "git-pare: {name}: {remote}/{branch}: no result from git push"
                     ));
                     result.failed = true;
                 }
@@ -607,11 +643,17 @@ fn delete_branch(repo: &gix::Repository, name: &str, tip: ObjectId) -> Result<()
 /// An explanation for an error in a partial clone: such a repository does not
 /// have all file contents, and git-pare reads them. git-pare does not delete anything
 /// in a repository where the check failed.
-fn partial_clone_note(path: &Path) -> &'static str {
+fn partial_clone_note(path: &Path, cli: &Cli) -> &'static str {
     let partial = gix::open(path).is_ok_and(|repo| {
-        repo.config_snapshot()
-            .boolean(format!("remote.{REMOTE}.promisor").as_str())
-            .unwrap_or(false)
+        let snapshot = repo.config_snapshot();
+        [Some(cli.base_remote.as_str()), cli.remote.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|r| {
+                snapshot
+                    .boolean(format!("remote.{r}.promisor").as_str())
+                    .unwrap_or(false)
+            })
     });
     if partial {
         " (this repository is a partial clone: git-pare cannot read file contents that git did not download)"
@@ -643,7 +685,7 @@ fn short_id(repo: &gix::Repository, id: ObjectId) -> String {
 /// configuration of the user apply. The fetch updates the remote-tracking refs
 /// only. It does not prune them and it does not ask for a password, because
 /// git-pare fetches many repositories in parallel.
-fn fetch(path: &Path) -> std::result::Result<(), String> {
+fn fetch(path: &Path, remote: &str) -> std::result::Result<(), String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(path)
@@ -654,7 +696,7 @@ fn fetch(path: &Path) -> std::result::Result<(), String> {
             "--quiet",
             "--no-prune",
             "--no-recurse-submodules",
-            REMOTE,
+            remote,
         ])
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
@@ -677,12 +719,13 @@ fn fetch(path: &Path) -> std::result::Result<(), String> {
 /// Returns the result for each branch name.
 fn delete_on_remote(
     path: &Path,
+    remote: &str,
     branches: &[(String, ObjectId)],
 ) -> Result<HashMap<String, Result<(), String>>> {
     let mut cmd = Command::new("git");
     cmd.arg("-C")
         .arg(path)
-        .args(["push", "--porcelain", REMOTE]);
+        .args(["push", "--porcelain", remote]);
     for (branch, tip) in branches {
         cmd.arg(format!("--force-with-lease=refs/heads/{branch}:{tip}"));
     }
@@ -734,10 +777,10 @@ struct Base {
 }
 
 /// The branches to compare with. Without `--base`, these are the local
-/// default branch and `origin/<default>`. A branch counts as merged if one of
-/// them contains it, because after a merge on the forge the local default
-/// branch is often behind the remote.
-fn bases(repo: &gix::Repository, explicit: Option<&str>) -> Result<Vec<Base>> {
+/// default branch and `<base remote>/<default>`. A branch counts as merged if
+/// one of them contains it, because after a merge on the forge the local
+/// default branch is often behind the remote.
+fn bases(repo: &gix::Repository, explicit: Option<&str>, remote: &str) -> Result<Vec<Base>> {
     let find = |name: &str, local: bool| -> Result<Option<Base>> {
         let full = if local {
             format!("refs/heads/{name}")
@@ -756,7 +799,7 @@ fn bases(repo: &gix::Repository, explicit: Option<&str>) -> Result<Vec<Base>> {
 
     if let Some(name) = explicit {
         // The local branch and its remote copy, as for the default branch.
-        let both: Vec<Base> = [find(name, true)?, find(&format!("{REMOTE}/{name}"), false)?]
+        let both: Vec<Base> = [find(name, true)?, find(&format!("{remote}/{name}"), false)?]
             .into_iter()
             .flatten()
             .collect();
@@ -769,10 +812,11 @@ fn bases(repo: &gix::Repository, explicit: Option<&str>) -> Result<Vec<Base>> {
         };
     }
 
-    let default = default_branch(repo)?.context("cannot find the default branch; use --base")?;
+    let default =
+        default_branch(repo, remote)?.context("cannot find the default branch; use --base")?;
     let bases: Vec<Base> = [
         find(&default, true)?,
-        find(&format!("{REMOTE}/{default}"), false)?,
+        find(&format!("{remote}/{default}"), false)?,
     ]
     .into_iter()
     .flatten()
@@ -799,10 +843,10 @@ fn drop_redundant_bases(repo: &gix::Repository, mut bases: Vec<Base>) -> Result<
     Ok(bases)
 }
 
-/// The branch that `origin/HEAD` points to, or else the first local branch
+/// The branch that `<remote>/HEAD` points to, or else the first local branch
 /// of `main`, `master` and `trunk` that exists.
-fn default_branch(repo: &gix::Repository) -> Result<Option<String>> {
-    let prefix = format!("refs/remotes/{REMOTE}/");
+fn default_branch(repo: &gix::Repository, remote: &str) -> Result<Option<String>> {
+    let prefix = format!("refs/remotes/{remote}/");
     if let Some(head) = repo.try_find_reference(format!("{prefix}HEAD").as_str())?
         && let gix::refs::TargetRef::Symbolic(target) = head.target()
         && let Some(name) = target

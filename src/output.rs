@@ -1,8 +1,8 @@
 //! Output for a person: one group of lines for each repository, with a
 //! heading, colours and a summary line. The output for a pipe is in main.rs.
 
+use crate::RepoResult;
 use crate::detect::How;
-use crate::{REMOTE, RepoResult};
 use anstyle::{AnsiColor, Style};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ const SWITCHED: Style = AnsiColor::Blue.on_default();
 
 /// Writes text with styles, or without styles if colour is off.
 pub struct Painter {
+    /// The remote of `--remote`, to dim its prefix in the branch names.
+    pub remote: Option<String>,
     pub colour: bool,
 }
 
@@ -31,8 +33,12 @@ impl Painter {
     /// that remote branches are different from local branches.
     fn branch(&self, name: &str, width: usize) -> String {
         let pad = " ".repeat(width.saturating_sub(name.chars().count()));
-        match name.strip_prefix(REMOTE).and_then(|n| n.strip_prefix('/')) {
-            Some(rest) => format!("{}{rest}{pad}", self.paint(DIM, &format!("{REMOTE}/"))),
+        let remote = self.remote.as_deref();
+        match remote.and_then(|r| name.strip_prefix(r).and_then(|n| n.strip_prefix('/'))) {
+            Some(rest) => format!(
+                "{}{rest}{pad}",
+                self.paint(DIM, &format!("{}/", remote.unwrap_or_default()))
+            ),
             None => format!("{name}{pad}"),
         }
     }
