@@ -1,6 +1,6 @@
 # Using git-pare
 
-This page has the details that the [README](../README.md) leaves out: every option, how git-pare chooses the default branch, the output for scripts, and the special cases. [IMPLEMENTATION.md](IMPLEMENTATION.md) says how git-pare decides that a branch is stale and what it never deletes.
+This page has the details that the [README](../README.md) leaves out: every option, how git-pare chooses the base branch, the output for scripts, and the special cases. [IMPLEMENTATION.md](IMPLEMENTATION.md) says how git-pare decides that a branch is stale and what it never deletes.
 
 ## Options
 
@@ -10,17 +10,17 @@ This page has the details that the [README](../README.md) leaves out: every opti
 | `-s`, `--switch` | With `--delete`: if the branch of the worktree at the path is stale, switch to the base branch first, then delete the stale branch. See [Switch away from a stale branch](#switch-away-from-a-stale-branch). |
 | `-f`, `--fetch` | Run `git fetch origin` in each repository before the check. See [Fetch first](#fetch-first). |
 | `-r`, `--remotes` | Also check the branches of the remote `origin`. With `--delete`, delete them on the remote. |
-| `-b`, `--base <BRANCH>` | Compare with this branch, not with the default branch. |
+| `-b`, `--base <BRANCH>` | Use this branch as the base branch, not the default branch. See [The base branch](#the-base-branch). |
 | `--protect <NAMES>` | Never delete the branches that match these names. See [Protected branches](#protected-branches). |
 | `--unprotect <NAMES>` | Allow git-pare to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
 | `--depth <N>` | Search for repositories to this number of directory levels. The default is 2. |
 | `--color <WHEN>` | `auto`, `always` or `never`. The default is `auto`. |
 
-## The default branch
+## The base branch
 
-git-pare uses the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
+git-pare compares each branch with the base branch. Without `--base`, the base branch is the [default branch](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-set-head) of the repository: the branch that `origin/HEAD` points to. If `origin/HEAD` does not exist, git-pare uses the first of `main`, `master` and `trunk` that exists. If none of them exists, use `--base`.
 
-A branch is stale if the local default branch contains its changes. It is also stale if `origin/<default>` contains them. After a merge on the forge, the local default branch is frequently behind the remote.
+The base branch has two parts: the local branch, and `origin/<base>`. A branch is [stale](IMPLEMENTATION.md#finding-stale-branches) if one of them contains its changes. After a merge on the forge, the local branch is frequently behind the remote.
 
 ## Protected branches
 
@@ -34,7 +34,7 @@ git-pare also keeps a branch that a rebase or a bisect works on, in the reposito
 
 ## Shallow and partial clones
 
-In a shallow clone, the history is cut. A branch whose commits are all inside the history that git has is checked as usual. For a branch that reaches past the cut, git-pare cannot show that its change is on the default branch, so it does not show the branch. In a partial clone (`git clone --filter=...`), git-pare needs file contents that git did not download to check a rebased or squashed branch. When it needs them, it stops with an error for the repository and deletes nothing. A branch that is plainly merged, with its tip in the history of the default branch, needs no file contents and is shown as usual. `git fetch --refetch` or a full clone solves the error.
+In a shallow clone, the history is cut. A branch whose commits are all inside the history that git has is checked as usual. For a branch that reaches past the cut, git-pare cannot show that its change is on the base branch, so it does not show the branch. In a partial clone (`git clone --filter=...`), git-pare needs file contents that git did not download to check a rebased or squashed branch. When it needs them, it stops with an error for the repository and deletes nothing. A branch that is plainly merged, with its tip in the history of the base branch, needs no file contents and is shown as usual. `git fetch --refetch` or a full clone solves the error.
 
 ## Output
 
@@ -48,11 +48,11 @@ Errors go to stderr. The exit status is 0 if all checks and deletions are succes
 
 ## Fetch first
 
-A pull request can merge on the forge while a feature branch is still checked out and the local default branch is behind. git-pare then cannot see the merge until `origin/<default>` has the new commits. With `--fetch`, git-pare runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and git-pare needs the `git` command.
+A pull request can merge on the forge while a feature branch is still checked out and the local base branch is behind. git-pare then cannot see the merge until `origin/<base>` has the new commits. With `--fetch`, git-pare runs `git fetch origin` in each repository before the check. Your SSH and credential configuration apply, and git-pare needs the `git` command.
 
 The fetch changes only the remote-tracking refs. It does not move or pull a local branch, and it does not prune. git-pare skips a repository that has no remote `origin`. If a fetch fails (for example, no network), git-pare shows the error, checks with the refs from the last fetch, and exits with status 1. git-pare does not ask for a password.
 
-`--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local default branch and deletes the branch. The local default branch stays behind `origin/<default>`. Run `git pull` after this.
+`--fetch --delete --switch` handles the case in one command: git-pare fetches, sees that the checked-out branch is merged, switches to the local base branch and deletes the branch. The local base branch stays behind `origin/<base>`. Run `git pull` after this.
 
 ## Delete on the remote
 
@@ -62,7 +62,7 @@ Each deletion has a lease on the commit that git-pare checked. If a person pushe
 
 ## Switch away from a stale branch
 
-Without `--switch`, git-pare does not delete a stale branch that is checked out. With `--delete --switch`, git-pare does `git switch` to the base branch in the worktree at the path, and then deletes the stale branch. The base branch is the local default branch, or the branch of `--base`. git-pare does not pull the base branch.
+Without `--switch`, git-pare does not delete a stale branch that is checked out. With `--delete --switch`, git-pare does `git switch` to the base branch in the worktree at the path, and then deletes the stale branch. git-pare does not pull the base branch.
 
 git-pare does not switch, and keeps the branch, in these conditions:
 

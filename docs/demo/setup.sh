@@ -43,30 +43,30 @@ new_repo api
 commit README.md "# api" "Start the api" 90
 commit src.py "def handler(): pass" "Add the handler" 80
 
-git checkout -q -b feature/login
+git checkout -q -b login
 commit auth.py "def login(user): return user" "Add login" 60
 commit auth.py "def logout(user): return None" "Add logout" 59
 git checkout -q main
-git merge -q --no-ff feature/login -m "Merge feature/login"
+git merge -q --no-ff login -m "Merge login"
 
-git checkout -q -b fix/typo main~1
+git checkout -q -b typo main~1
 commit README.md "Fix a typo in the docs" "Fix the typo" 45
 git checkout -q main
 ago 44
-git cherry-pick fix/typo >/dev/null
+git cherry-pick typo >/dev/null
 
-git checkout -q -b feat/export
+git checkout -q -b json
 commit export.py "def export(rows): return rows" "Add export" 30
 commit export.py "def to_json(rows): return rows" "Add JSON export" 29
-git branch feat/export-csv
-git checkout -q feat/export-csv
+git branch csv
+git checkout -q csv
 commit export.py "def to_csv(rows): return rows" "Add CSV export" 28
 git checkout -q main
 ago 25
-git merge -q --squash feat/export-csv >/dev/null
+git merge -q --squash csv >/dev/null
 git commit -q -m "Add export and CSV export (#12)"
 
-git checkout -q -b wip/search main
+git checkout -q -b wip main
 commit search.py "def search(q): return []" "Start search" 6
 git checkout -q main
 commit src.py "def health(): return 'ok'" "Add a health check" 3

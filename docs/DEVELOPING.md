@@ -16,6 +16,7 @@ The shared `just` recipes come from Tailor (`just/tailor.just`); `just/project/`
 | `just test` | `cargo test` |
 | `just lint` | actionlint, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`. `just lint correct` runs `cargo fmt` first |
 | `just build` | `cargo build --release` into `target/release/` |
+| `just man` | Writes the manual page `man/git-pare.1` from the options in `src/main.rs`. A test fails if the file is out of date |
 | `just release <x.y.z>` | Makes the annotated tag `v<x.y.z>` (see [Release](#release)) |
 
 `nix build` makes the Nix package into `result/bin/git-pare`.
@@ -38,11 +39,11 @@ A change to the detection passes when all tests pass, `bench/compare.sh` shows n
 
 ## Release
 
-git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the version, and each release has a tag `v<version>`. A tag push also starts the workflow `.github/workflows/release.yml`. [dist](https://github.com/axodotdev/cargo-dist) writes it from `dist-workspace.toml`, builds the binaries for five systems, and puts them with two installer scripts on GitHub Releases. Do not edit the workflow by hand. After a change to `dist-workspace.toml`, run `dist generate` (`nix run nixpkgs#cargo-dist -- generate`) and commit the result. A pull request runs only `dist plan`. `cargo publish` for crates.io is a separate step of the user.
+git-pare uses [Semantic Versioning](https://semver.org/). `Cargo.toml` holds the version, and each release has a tag `v<version>`. A tag push also starts the workflow `.github/workflows/release.yml`. [dist](https://github.com/axodotdev/cargo-dist) writes it from `dist-workspace.toml`, builds the binaries for five systems, and puts them with two installer scripts on GitHub Releases. Do not edit the workflow by hand. After a change to `dist-workspace.toml`, run `dist generate` (`nix run nixpkgs#cargo-dist -- generate`) and commit the result. The version of dist must be the `cargo-dist-version` in `dist-workspace.toml`: check it with `nix run nixpkgs#cargo-dist -- --version`, because a different version writes a different workflow. A pull request runs only `dist plan`. `cargo publish` for crates.io is a separate step of the user.
 
-1. In a pull request, set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and move the `Unreleased` items in `CHANGELOG.md` to a section for the new version.
+1. In a pull request, set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, run `just man` (the page shows the version), and move the `Unreleased` items in `CHANGELOG.md` to a section for the new version.
 2. Merge the pull request, then update the local `main`.
-3. Run `nix develop -c just release <version>`. The recipe makes the tag only if `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md` agree with the version.
+3. Run `nix develop -c just release <version>`. The recipe makes the tag only if `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and `man/git-pare.1` agree with the version.
 4. Push the tag with `git push origin v<version>`.
 
 ## Benchmark
@@ -96,7 +97,7 @@ How to read it:
 GIT_TRIM="nix run nixpkgs#git-trim --" nix develop -c bench/compare.sh
 ```
 
-A line that starts with `DANGER` is a branch that git-pare finds and git does not find: this can delete work that is not on the default branch. `MISS` is the other direction: git-pare does not show a branch that git finds. git cherry and git-trim ignore whitespace and git-pare does not, so the fifth branch is not a fault when git-pare does not find it.
+A line that starts with `DANGER` is a branch that git-pare finds and git does not find: this can delete work that is not on the base branch. `MISS` is the other direction: git-pare does not show a branch that git finds. git cherry and git-trim ignore whitespace and git-pare does not, so the fifth branch is not a fault when git-pare does not find it.
 
 `bench/golden.tsv` fixes the result for each case where the construction, git and git-trim agree. git-pare must give that result. The basis `strict` is a whitespace change that git-pare does not find, and `conservative` is a branch that git-pare does not show because the place of its change is not clear (the same lines occur twice in the file). `GOLDEN=write GIT_TRIM=... bench/compare.sh` writes the list again after a change that is correct. It replaces the whole list, so it takes no repository names. It writes nothing after a `DANGER` or `TRIM` case. A new `conservative` or `coincidence` case shows as `NEW EXCEPTION`; read each one, then run again with `GOLDEN_ACCEPT_NEW=1`.
 

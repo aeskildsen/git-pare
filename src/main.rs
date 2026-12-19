@@ -36,12 +36,19 @@ enum ColorWhen {
     Never,
 }
 
-/// List local git branches that are already merged into the default branch,
+/// List local git branches that are already merged into the base branch,
 /// also by rebase or squash merge.
 ///
 /// Each PATH is a repository, or a directory to search for repositories.
 /// git-pare reads only local refs; use --fetch, or run `git fetch` first, to
 /// compare with the newest remote state.
+///
+/// A branch is stale if the base branch already has all of its changes. The
+/// base branch is the default branch of the repository, unless you use --base.
+/// git-pare never deletes the base branch, the checked-out branch (unless you
+/// use --switch) or a protected branch.
+///
+/// The details are in https://github.com/aeskildsen/git-pare/tree/main/docs
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -61,7 +68,7 @@ struct Cli {
     switch: bool,
 
     /// Fetch from the remote origin before the check, so that a merge on the
-    /// forge is visible although the local default branch is behind. git-pare
+    /// forge is visible although the local base branch is behind. git-pare
     /// changes only the remote-tracking refs, not the local branches.
     #[arg(short, long)]
     fetch: bool,
@@ -72,7 +79,7 @@ struct Cli {
     #[arg(short, long)]
     remotes: bool,
 
-    /// Compare with this branch, not with the default branch.
+    /// Use this branch as the base branch, not the default branch.
     #[arg(short, long, value_name = "BRANCH")]
     base: Option<String>,
 
