@@ -4,6 +4,8 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - The archives on the releases page contain the manual page as `git-pare.1`.
