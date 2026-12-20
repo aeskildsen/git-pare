@@ -32,6 +32,7 @@ use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
 use gix::diff::tree::{Recorder, State, recorder::Change};
 use gix::objs::TreeRefIter;
 use gix::objs::tree::EntryKind;
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -67,6 +68,13 @@ type ChangeHash = u128;
 /// their change-hashes, so this is slower but not wrong.
 type FilesKey = u64;
 
+/// Below this number of commits, one thread calculates the files-keys faster
+/// than a group of threads.
+const PARALLEL_MIN: usize = 256;
+
+/// The object cache of each thread that calculates files-keys.
+const THREAD_CACHE: usize = 4 * 1024 * 1024;
+
 /// Lines of context before and after each hunk that go into a change-hash, as
 /// in a unified diff. Without context, two small changes in different places
 /// of a file could get the same hash. A hunk in a repeated place gets more
@@ -100,6 +108,8 @@ struct FileChange {
 /// base commits.
 pub struct Detector {
     repo: gix::Repository,
+    /// The same repository, for the threads that calculate files-keys.
+    shared: gix::ThreadSafeRepository,
     state: State,
     change_hashes: HashMap<ObjectId, Option<ChangeHash>>,
     /// The files-key of each commit. A merge commit has `None`.
@@ -119,6 +129,7 @@ impl Detector {
         // repeated merge-base calls.
         repo.object_cache_size_if_unset(64 * 1024 * 1024);
         Self {
+            shared: repo.clone().into_sync(),
             repo,
             state: State::default(),
             change_hashes: HashMap::new(),
@@ -342,13 +353,40 @@ impl Detector {
     }
 
     /// Calculates the files-key of each commit in `commits` that does not
-    /// have one yet.
+    /// have one yet. Many commits are divided between threads. Each thread
+    /// gets an adjacent part of the walk, because adjacent commits share
+    /// trees in the object cache.
     fn fill_keys(&mut self, commits: &[ObjectId]) -> Result<()> {
-        for &oid in commits {
-            if !self.keys.contains_key(&oid) {
+        let todo: Vec<ObjectId> = commits
+            .iter()
+            .filter(|oid| !self.keys.contains_key(*oid))
+            .copied()
+            .collect();
+        if todo.len() < PARALLEL_MIN {
+            for oid in todo {
                 let key = commit_diff(&self.repo, &mut self.state, oid)?.map(|d| files_key(&d));
                 self.keys.insert(oid, key);
             }
+            return Ok(());
+        }
+        let size = todo.len().div_ceil(rayon::current_num_threads() * 2);
+        let shared = &self.shared;
+        let parts = todo
+            .par_chunks(size)
+            .map(|part| {
+                let mut repo = shared.to_thread_local();
+                repo.object_cache_size_if_unset(THREAD_CACHE);
+                let mut state = State::default();
+                part.iter()
+                    .map(|&oid| {
+                        let key = commit_diff(&repo, &mut state, oid)?.map(|d| files_key(&d));
+                        Ok((oid, key))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for part in parts {
+            self.keys.extend(part);
         }
         Ok(())
     }

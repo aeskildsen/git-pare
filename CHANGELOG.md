@@ -4,6 +4,10 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+### Changed
+
+- git-pare checks the base commits of one repository on all processor cores. On a long history it is 2 to 3 times faster, and it uses more memory.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
