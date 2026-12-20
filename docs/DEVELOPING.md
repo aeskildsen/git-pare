@@ -4,7 +4,7 @@ This document tells you how to build, test and release git-pare.
 
 ## Toolchain
 
-git-pare needs Rust 1.95 or later (`rust-version` in `Cargo.toml`). The Nix dev shell (`flake.nix`) supplies all tools: Rust with clippy and rustfmt, git, `just`, actionlint, `gh`, hyperfine for the benchmark, and Tailor. Run each command in it, for example `nix develop -c just test`. With direnv and nix-direnv, run `direnv allow` once; the shell then loads when you go into the folder.
+git-pare needs Rust 1.95 or later (`rust-version` in `Cargo.toml`). The Nix dev shell (`flake.nix`) supplies all tools: Rust with clippy and rustfmt, git, `just`, actionlint, `gh`, hyperfine for the benchmark, perf for profiles (Linux only), and Tailor. Run each command in it, for example `nix develop -c just test`. With direnv and nix-direnv, run `direnv allow` once; the shell then loads when you go into the folder.
 
 ### Just recipes
 
@@ -16,6 +16,7 @@ The shared `just` recipes come from Tailor (`just/tailor.just`); `just/project/`
 | `just test` | `cargo test` |
 | `just lint` | actionlint, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`. `just lint correct` runs `cargo fmt` first |
 | `just build` | `cargo build --release` into `target/release/` |
+| `just profile <repo>` | Shows the functions where git-pare uses its time on one repository (see [Profile](#profile)) |
 | `just man` | Writes the manual page `man/git-pare.1` from the options in `src/main.rs`. A test fails if the file is out of date |
 | `just release <x.y.z>` | Makes the annotated tag `v<x.y.z>` (see [Release](#release)) |
 
@@ -100,6 +101,16 @@ GIT_TRIM="nix run nixpkgs#git-trim --" nix develop -c bench/compare.sh
 A line that starts with `DANGER` is a branch that git-pare finds and git does not find: this can delete work that is not on the base branch. `MISS` is the other direction: git-pare does not show a branch that git finds. git cherry and git-trim ignore whitespace and git-pare does not, so the fifth branch is not a fault when git-pare does not find it.
 
 `bench/golden.tsv` fixes the result for each case where the construction, git and git-trim agree. git-pare must give that result. The basis `strict` is a whitespace change that git-pare does not find, and `conservative` is a branch that git-pare does not show because the place of its change is not clear (the same lines occur twice in the file). `GOLDEN=write GIT_TRIM=... bench/compare.sh` writes the list again after a change that is correct. It replaces the whole list, so it takes no repository names. It writes nothing after a `DANGER` or `TRIM` case. A new `conservative` or `coincidence` case shows as `NEW EXCEPTION`; read each one, then run again with `GOLDEN_ACCEPT_NEW=1`.
+
+### Profile
+
+`just profile <repo> [options]` makes a release build, runs it on the repository with `perf record`, and shows each function that used 0.5 percent of the time or more. It works only on Linux.
+
+```sh
+nix develop -c just profile ~/.cache/git-pare-bench/ha-core
+```
+
+The profile is flat: it shows the time in each function, but not the function that called it. This makes it work with `kernel.perf_event_paranoid = 2`, the default on many Linux systems. It uses the software event `cpu-clock`, because the hardware counters do not record on some processors with two types of cores. Call stacks (`perf record --call-graph dwarf`) need a lower `perf_event_paranoid` value.
 
 ## Demo recordings
 

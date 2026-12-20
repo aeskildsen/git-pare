@@ -17,6 +17,18 @@ demo:
     cargo build --release
     vhs docs/demo/basic.tape
 
+# Show where git-pare uses its time on one repository (Linux, perf). See docs/DEVELOPING.md.
+profile repo *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --quiet
+    data="$(mktemp --suffix=.perf.data)"
+    trap 'rm -f "${data}"' EXIT
+    perf record --quiet -F 4000 -e cpu-clock:u -o "${data}" \
+        target/release/git-pare "{{repo}}" {{args}} > /dev/null
+    perf report -i "${data}" --stdio --sort dso,symbol --percent-limit 0.5 2> /dev/null \
+        | grep -v '^#' | sed -e '/^$/d' -e 's/[ -]*$//'
+
 # Write the manual page to man/git-pare.1. Run it after a change to the options or the version.
 man:
     cargo run --quiet -- --man > man/git-pare.1
