@@ -70,6 +70,8 @@
                 # docs/demo/basic.tape
                 vhs
               ]
+              # just profile. perf exists only for Linux.
+              ++ lib.optionals stdenv.hostPlatform.isLinux [ perf ]
               ++ (if tailorPkgs ? tailor then [ tailorPkgs.tailor ] else [ ]);
           };
         }

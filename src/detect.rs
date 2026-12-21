@@ -32,10 +32,10 @@ use gix::diff::blob::{Algorithm, Diff, InternedInput, sources::byte_lines};
 use gix::diff::tree::{Recorder, State, recorder::Change};
 use gix::objs::TreeRefIter;
 use gix::objs::tree::EntryKind;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
-use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum How {
@@ -59,8 +59,21 @@ impl How {
 /// A change-hash: a 128-bit hash of a diff.
 type ChangeHash = u128;
 
-/// Changed file names of one commit, compared with its parent.
-type Paths = Rc<BTreeSet<Vec<u8>>>;
+/// A files-key: a 64-bit hash of the paths of a diff and the kind of the
+/// entry on each side. Two diffs with the same change-hash have the same
+/// files-key, because a change-hash includes the same data. So a commit with a
+/// different files-key cannot match, and git-pare does not compare its file
+/// contents. `git cherry` uses the same method with its header-only patch-id.
+/// Two different diffs can have the same files-key. Then git-pare compares
+/// their change-hashes, so this is slower but not wrong.
+type FilesKey = u64;
+
+/// Below this number of commits, one thread calculates the files-keys faster
+/// than a group of threads.
+const PARALLEL_MIN: usize = 256;
+
+/// The object cache of each thread that calculates files-keys.
+const THREAD_CACHE: usize = 4 * 1024 * 1024;
 
 /// Lines of context before and after each hunk that go into a change-hash, as
 /// in a unified diff. Without context, two small changes in different places
@@ -95,9 +108,12 @@ struct FileChange {
 /// base commits.
 pub struct Detector {
     repo: gix::Repository,
+    /// The same repository, for the threads that calculate files-keys.
+    shared: gix::ThreadSafeRepository,
     state: State,
     change_hashes: HashMap<ObjectId, Option<ChangeHash>>,
-    paths: HashMap<ObjectId, Option<Paths>>,
+    /// The files-key of each commit. A merge commit has `None`.
+    keys: HashMap<ObjectId, Option<FilesKey>>,
     /// For each rebased or squashed tip and its base: the commits of the
     /// branch, from the merge base to the tip.
     stale_ranges: HashMap<(ObjectId, ObjectId), HashSet<ObjectId>>,
@@ -113,10 +129,11 @@ impl Detector {
         // repeated merge-base calls.
         repo.object_cache_size_if_unset(64 * 1024 * 1024);
         Self {
+            shared: repo.clone().into_sync(),
             repo,
             state: State::default(),
             change_hashes: HashMap::new(),
-            paths: HashMap::new(),
+            keys: HashMap::new(),
             stale_ranges: HashMap::new(),
             walked: 0,
         }
@@ -135,32 +152,38 @@ impl Detector {
 
         let branch_commits = self.range(merge_base, tip)?;
         let net = self.tree_diff(Some(self.tree_of(merge_base)?), self.tree_of(tip)?)?;
-        let net_paths: BTreeSet<Vec<u8>> = net.iter().map(|c| c.path.clone()).collect();
         let net_id = self.diff_change_hash(&net)?;
 
-        // Two diffs with the same change-hash change the same files. So compute
-        // the change-hash (which compares file contents) only for base commits
-        // whose file names can match. This is much faster on a long history.
-        // A rebased commit changes a subset of the files that the branch
-        // commits change; a squash commit changes the same files as the net
-        // diff of the branch.
-        let mut branch_paths = BTreeSet::new();
+        // Calculate the change-hash (which compares file contents) only for
+        // base commits whose files-key can match. This is much faster on a
+        // long history. A rebased commit has the files-key of one branch
+        // commit. A squash commit has the files-key of the net diff of the
+        // branch.
+        let mut keys = HashSet::new();
+        if net_id.is_some() {
+            keys.insert(files_key(&net));
+        }
+        self.fill_keys(&branch_commits)?;
         let mut can_be_rebased = true;
+        let mut branch_keys = HashSet::new();
         for oid in &branch_commits {
-            match self.commit_paths(*oid)? {
-                Some(p) => branch_paths.extend(p.iter().cloned()),
+            match self.keys[oid] {
+                Some(key) => {
+                    branch_keys.insert(key);
+                }
                 None => can_be_rebased = false,
             }
         }
+        if can_be_rebased {
+            keys.extend(branch_keys);
+        }
 
+        let base_commits = self.range(merge_base, base)?;
+        self.fill_keys(&base_commits)?;
         let mut on_base = HashSet::new();
-        for oid in self.range(merge_base, base)? {
-            let Some(paths) = self.commit_paths(oid)? else {
-                continue;
-            };
-            let rebase_match = can_be_rebased && paths.is_subset(&branch_paths);
-            let squash_match = *paths == net_paths;
-            if (rebase_match || squash_match)
+        for oid in base_commits {
+            if let Some(key) = self.keys[&oid]
+                && keys.contains(&key)
                 && let Some(id) = self.commit_change_hash(oid)?
             {
                 on_base.insert(id);
@@ -318,107 +341,54 @@ impl Detector {
     }
 
     fn tree_of(&self, commit: ObjectId) -> Result<ObjectId> {
-        Ok(self.repo.find_commit(commit)?.tree_id()?.detach())
+        tree_of(&self.repo, commit)
     }
 
-    /// The single parent of a commit: `Some(None)` for a root commit, `None`
-    /// for a merge commit.
-    fn parent_tree(&self, commit: ObjectId) -> Result<Option<Option<ObjectId>>> {
-        let c = self.repo.find_commit(commit)?;
-        let parents: Vec<ObjectId> = c.parent_ids().map(|id| id.detach()).collect();
-        match parents[..] {
-            [] => Ok(Some(None)),
-            [p] => Ok(Some(Some(self.tree_of(p)?))),
-            _ => Ok(None),
-        }
-    }
-
-    /// The changed files between two trees. `None` is the empty tree. It does
-    /// not detect renames, so a rename is a deletion and an addition.
     fn tree_diff(&mut self, old: Option<ObjectId>, new: ObjectId) -> Result<Vec<FileChange>> {
-        let kind = self.repo.object_hash();
-        let old_data = match old {
-            Some(id) => self.repo.find_tree(id)?.detach().data,
-            None => Vec::new(),
-        };
-        let new_data = self.repo.find_tree(new)?.detach().data;
-        let mut recorder = Recorder::default();
-        gix::diff::tree(
-            TreeRefIter::from_bytes(&old_data, kind),
-            TreeRefIter::from_bytes(&new_data, kind),
-            &mut self.state,
-            &self.repo.objects,
-            &mut recorder,
-        )?;
-
-        // A directory entry is not a file. Its files come as separate changes.
-        let side = |mode: gix::objs::tree::EntryMode, oid: ObjectId| {
-            (!mode.is_tree()).then_some(Side {
-                oid,
-                kind: mode.kind(),
-            })
-        };
-        let mut out = Vec::new();
-        for change in recorder.records {
-            let (path, old, new) = match change {
-                Change::Addition {
-                    entry_mode,
-                    oid,
-                    path,
-                    ..
-                } => (path, None, side(entry_mode, oid)),
-                Change::Deletion {
-                    entry_mode,
-                    oid,
-                    path,
-                    ..
-                } => (path, side(entry_mode, oid), None),
-                Change::Modification {
-                    previous_entry_mode,
-                    previous_oid,
-                    entry_mode,
-                    oid,
-                    path,
-                } => (
-                    path,
-                    side(previous_entry_mode, previous_oid),
-                    side(entry_mode, oid),
-                ),
-            };
-            if old.is_some() || new.is_some() {
-                out.push(FileChange {
-                    path: path.into(),
-                    old,
-                    new,
-                });
-            }
-        }
-        // The diff visits the trees breadth first; sort so that the same
-        // changes always give the same change-hash.
-        out.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(out)
+        tree_diff(&self.repo, &mut self.state, old, new)
     }
 
-    /// The diff of a commit against its parent, or `None` for a merge commit.
     fn commit_diff(&mut self, oid: ObjectId) -> Result<Option<Vec<FileChange>>> {
-        let Some(parent) = self.parent_tree(oid)? else {
-            return Ok(None);
-        };
-        let tree = self.tree_of(oid)?;
-        Ok(Some(self.tree_diff(parent, tree)?))
+        commit_diff(&self.repo, &mut self.state, oid)
     }
 
-    /// The files that a commit changes, compared with its parent. A merge
-    /// commit gives `None`.
-    fn commit_paths(&mut self, oid: ObjectId) -> Result<Option<Paths>> {
-        if let Some(p) = self.paths.get(&oid) {
-            return Ok(p.clone());
+    /// Calculates the files-key of each commit in `commits` that does not
+    /// have one yet. Many commits are divided between threads. Each thread
+    /// gets an adjacent part of the walk, because adjacent commits share
+    /// trees in the object cache.
+    fn fill_keys(&mut self, commits: &[ObjectId]) -> Result<()> {
+        let todo: Vec<ObjectId> = commits
+            .iter()
+            .filter(|oid| !self.keys.contains_key(*oid))
+            .copied()
+            .collect();
+        if todo.len() < PARALLEL_MIN {
+            for oid in todo {
+                let key = commit_diff(&self.repo, &mut self.state, oid)?.map(|d| files_key(&d));
+                self.keys.insert(oid, key);
+            }
+            return Ok(());
         }
-        let p = self
-            .commit_diff(oid)?
-            .map(|diff| Rc::new(diff.into_iter().map(|c| c.path).collect()));
-        self.paths.insert(oid, p.clone());
-        Ok(p)
+        let size = todo.len().div_ceil(rayon::current_num_threads() * 2);
+        let shared = &self.shared;
+        let parts = todo
+            .par_chunks(size)
+            .map(|part| {
+                let mut repo = shared.to_thread_local();
+                repo.object_cache_size_if_unset(THREAD_CACHE);
+                let mut state = State::default();
+                part.iter()
+                    .map(|&oid| {
+                        let key = commit_diff(&repo, &mut state, oid)?.map(|d| files_key(&d));
+                        Ok((oid, key))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for part in parts {
+            self.keys.extend(part);
+        }
+        Ok(())
     }
 
     /// The change-hash of one commit against its parent. A merge commit or an
@@ -489,6 +459,119 @@ impl Detector {
             }
         }
     }
+}
+
+fn tree_of(repo: &gix::Repository, commit: ObjectId) -> Result<ObjectId> {
+    Ok(repo.find_commit(commit)?.tree_id()?.detach())
+}
+
+/// The tree of the single parent of a commit: `Some(None)` for a root
+/// commit, `None` for a merge commit.
+fn parent_tree(repo: &gix::Repository, commit: ObjectId) -> Result<Option<Option<ObjectId>>> {
+    let c = repo.find_commit(commit)?;
+    let parents: Vec<ObjectId> = c.parent_ids().map(|id| id.detach()).collect();
+    match parents[..] {
+        [] => Ok(Some(None)),
+        [p] => Ok(Some(Some(tree_of(repo, p)?))),
+        _ => Ok(None),
+    }
+}
+
+/// The diff of a commit against its parent, or `None` for a merge commit.
+fn commit_diff(
+    repo: &gix::Repository,
+    state: &mut State,
+    oid: ObjectId,
+) -> Result<Option<Vec<FileChange>>> {
+    let Some(parent) = parent_tree(repo, oid)? else {
+        return Ok(None);
+    };
+    let tree = tree_of(repo, oid)?;
+    Ok(Some(tree_diff(repo, state, parent, tree)?))
+}
+
+/// The changed files between two trees, sorted by path. `None` is the empty
+/// tree. It does not detect renames, so a rename is a deletion and an
+/// addition.
+fn tree_diff(
+    repo: &gix::Repository,
+    state: &mut State,
+    old: Option<ObjectId>,
+    new: ObjectId,
+) -> Result<Vec<FileChange>> {
+    let kind = repo.object_hash();
+    let old_data = match old {
+        Some(id) => repo.find_tree(id)?.detach().data,
+        None => Vec::new(),
+    };
+    let new_data = repo.find_tree(new)?.detach().data;
+    let mut recorder = Recorder::default();
+    gix::diff::tree(
+        TreeRefIter::from_bytes(&old_data, kind),
+        TreeRefIter::from_bytes(&new_data, kind),
+        state,
+        &repo.objects,
+        &mut recorder,
+    )?;
+
+    // A directory entry is not a file. Its files come as separate changes.
+    let side = |mode: gix::objs::tree::EntryMode, oid: ObjectId| {
+        (!mode.is_tree()).then_some(Side {
+            oid,
+            kind: mode.kind(),
+        })
+    };
+    let mut out = Vec::new();
+    for change in recorder.records {
+        let (path, old, new) = match change {
+            Change::Addition {
+                entry_mode,
+                oid,
+                path,
+                ..
+            } => (path, None, side(entry_mode, oid)),
+            Change::Deletion {
+                entry_mode,
+                oid,
+                path,
+                ..
+            } => (path, side(entry_mode, oid), None),
+            Change::Modification {
+                previous_entry_mode,
+                previous_oid,
+                entry_mode,
+                oid,
+                path,
+            } => (
+                path,
+                side(previous_entry_mode, previous_oid),
+                side(entry_mode, oid),
+            ),
+        };
+        if old.is_some() || new.is_some() {
+            out.push(FileChange {
+                path: path.into(),
+                old,
+                new,
+            });
+        }
+    }
+    // The diff visits the trees breadth first; sort so that the same
+    // changes always give the same change-hash.
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+/// The files-key of a diff that [`tree_diff`] sorted by path.
+fn files_key(diff: &[FileChange]) -> FilesKey {
+    let mut h = DefaultHasher::new();
+    let kind = |side: Option<Side>| side.map_or(0, |s| s.kind as u16);
+    for change in diff {
+        change.path.hash(&mut h);
+        kind(change.old).hash(&mut h);
+        kind(change.new).hash(&mut h);
+    }
+    h.finish()
 }
 
 /// The hunks of a line diff, as the line ranges on the old and the new side.

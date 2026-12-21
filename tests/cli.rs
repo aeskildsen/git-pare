@@ -1324,6 +1324,35 @@ fn long_walk() -> TempDir {
     repo
 }
 
+/// More than 256 new commits on the base: git-pare divides the work on the
+/// base commits between threads. The results must not change.
+#[test]
+fn finds_old_branches_below_a_long_history() {
+    let repo = new_repo();
+    let d = repo.path();
+    git(d, &["checkout", "-q", "-b", "picked"]);
+    commit(d, "a.txt", "a\n", "a");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["checkout", "-q", "-b", "squash"]);
+    commit(d, "b.txt", "b\n", "b1");
+    commit(d, "b.txt", "b\nb\n", "b2");
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["checkout", "-q", "-b", "open"]);
+    commit(d, "c.txt", "c\n", "c");
+    git(d, &["checkout", "-q", "main"]);
+    commit(d, "d.txt", "d\n", "d");
+    git(d, &["cherry-pick", "picked"]);
+    git(d, &["merge", "-q", "--squash", "squash"]);
+    git(d, &["commit", "-q", "-m", "squashed"]);
+    many_commits(d, 1000);
+    git(d, &["reset", "-q", "--hard"]);
+    git(d, &["commit-graph", "write", "--reachable"]);
+    assert_eq!(
+        found(d),
+        vec![pair("picked", "rebased"), pair("squash", "squashed")]
+    );
+}
+
 fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }

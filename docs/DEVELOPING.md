@@ -4,7 +4,7 @@ This document tells you how to build, test and release git-pare.
 
 ## Toolchain
 
-git-pare needs Rust 1.95 or later (`rust-version` in `Cargo.toml`). The Nix dev shell (`flake.nix`) supplies all tools: Rust with clippy and rustfmt, git, `just`, actionlint, `gh`, hyperfine for the benchmark, and Tailor. Run each command in it, for example `nix develop -c just test`. With direnv and nix-direnv, run `direnv allow` once; the shell then loads when you go into the folder.
+git-pare needs Rust 1.95 or later (`rust-version` in `Cargo.toml`). The Nix dev shell (`flake.nix`) supplies all tools: Rust with clippy and rustfmt, git, `just`, actionlint, `gh`, hyperfine for the benchmark, perf for profiles (Linux only), and Tailor. Run each command in it, for example `nix develop -c just test`. With direnv and nix-direnv, run `direnv allow` once; the shell then loads when you go into the folder.
 
 ### Just recipes
 
@@ -16,6 +16,7 @@ The shared `just` recipes come from Tailor (`just/tailor.just`); `just/project/`
 | `just test` | `cargo test` |
 | `just lint` | actionlint, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`. `just lint correct` runs `cargo fmt` first |
 | `just build` | `cargo build --release` into `target/release/` |
+| `just profile <repo>` | Shows the functions where git-pare uses its time on one repository (see [Profile](#profile)) |
 | `just man` | Writes the manual page `man/git-pare.1` from the options in `src/main.rs`. A test fails if the file is out of date |
 | `just release <x.y.z>` | Makes the annotated tag `v<x.y.z>` (see [Release](#release)) |
 
@@ -75,15 +76,15 @@ The table shows the mean time of three runs after one warm-up run, and the peak 
 
 | Repository | Commits | git-pare, commit-graph | git-pare, none | git-trim, commit-graph | git-trim, none |
 |---|---|---|---|---|---|
-| ripgrep | 2,381 | 0.038 s (15) | 0.038 s (15) | 0.12 s (15) | 0.14 s (15) |
-| Home Assistant frontend | 23,677 | 1.09 s (198) | 1.25 s (202) | 1.97 s (125) | 2.25 s (137) |
-| SuperCollider | 27,221 | 1.03 s (197) | 1.24 s (197) | 2.54 s (175) | 2.99 s (188) |
-| Home Assistant core | 126,170 | 3.60 s (281) | 3.76 s (275) | 4.85 s (292) | 5.66 s (302) |
-| Linux kernel | 1,510,628 | 228 s (4,107) | 349 s (4,047) | 18 min (3,447) | 19 min (5,033) |
+| ripgrep | 2,381 | 0.029 s (15) | 0.028 s (15) | 0.12 s (15) | 0.14 s (15) |
+| Home Assistant frontend | 23,677 | 0.68 s (258) | 0.77 s (259) | 1.97 s (125) | 2.25 s (137) |
+| SuperCollider | 27,221 | 0.45 s (204) | 0.61 s (216) | 2.54 s (175) | 2.99 s (188) |
+| Home Assistant core | 126,170 | 1.21 s (334) | 1.28 s (343) | 4.85 s (292) | 5.66 s (302) |
+| Linux kernel | 1,510,628 | 85 s (3,751) | 211 s (3,745) | 18 min (3,447) | 19 min (5,033) |
 
 How to read it:
 
-- All numbers are from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines.
+- The git-pare numbers are from 2026-12-20, the git-trim numbers from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines. git-pare uses all processor threads, so its times change with the number of threads.
 - The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by change-hash. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
 - The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
 - Each commit of a test branch has a date one second after its parent, as in a real repository. The dates matter without a commit-graph: git searches the history by commit date, and a branch commit that is older than the history under it makes the search slower. The same dates apply to both tools.
@@ -100,6 +101,16 @@ GIT_TRIM="nix run nixpkgs#git-trim --" nix develop -c bench/compare.sh
 A line that starts with `DANGER` is a branch that git-pare finds and git does not find: this can delete work that is not on the base branch. `MISS` is the other direction: git-pare does not show a branch that git finds. git cherry and git-trim ignore whitespace and git-pare does not, so the fifth branch is not a fault when git-pare does not find it.
 
 `bench/golden.tsv` fixes the result for each case where the construction, git and git-trim agree. git-pare must give that result. The basis `strict` is a whitespace change that git-pare does not find, and `conservative` is a branch that git-pare does not show because the place of its change is not clear (the same lines occur twice in the file). `GOLDEN=write GIT_TRIM=... bench/compare.sh` writes the list again after a change that is correct. It replaces the whole list, so it takes no repository names. It writes nothing after a `DANGER` or `TRIM` case. A new `conservative` or `coincidence` case shows as `NEW EXCEPTION`; read each one, then run again with `GOLDEN_ACCEPT_NEW=1`.
+
+### Profile
+
+`just profile <repo> [options]` makes a release build, runs it on the repository with `perf record`, and shows each function that used 0.5 percent of the time or more. It works only on Linux.
+
+```sh
+nix develop -c just profile ~/.cache/git-pare-bench/ha-core
+```
+
+The profile is flat: it shows the time in each function, but not the function that called it. This makes it work with `kernel.perf_event_paranoid = 2`, the default on many Linux systems. It uses the software event `cpu-clock`, because the hardware counters do not record on some processors with two types of cores. Call stacks (`perf record --call-graph dwarf`) need a lower `perf_event_paranoid` value.
 
 ## Demo recordings
 
