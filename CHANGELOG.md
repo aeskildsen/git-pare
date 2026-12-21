@@ -4,6 +4,16 @@ All important changes to git-pare are in this file. The first releases had the n
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
+A release of the documentation only. The program is the same as in 0.6.0.
+
+### Fixed
+
+- `docs/IMPLEMENTATION.md` now completes the text of the `rebased` check: a change of whitespace or of the file mode gives a different change-hash, so git-pare does not show such a branch.
+- `docs/USAGE.md` now lists `--man` with the other options.
+- The benchmark numbers for ripgrep and the Home Assistant frontend come from a new run.
+
 ## [0.6.0] - 2026-12-21
 
 ### Changed
