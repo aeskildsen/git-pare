@@ -108,7 +108,7 @@ You may wish to use git-trim for git-flow or a fork workflow. git-pare is partic
 
 git-pare uses [gitoxide](https://github.com/GitoxideLabs/gitoxide). It checks repositories in parallel, and it also checks the commits of one repository on all processor cores. In most everyday situations, runtime for git-pare on a repository with recent branches will be in the milliseconds range.
 
-In a test on one laptop, with years old branches created for the purpose of testing, git-pare's stale branch detection took 0.68 seconds for the Home Assistant frontend (24,000 commits) and 1.2 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local and not thoroughly tested on different hardware, so read them as a rough guide. git-pare uses all processor cores, so its times change with the number of cores. See the benchmark documentation in [DEVELOPING.md](docs/DEVELOPING.md#benchmark) for further details.
+In a test on one laptop, with years old branches created for the purpose of testing, git-pare's stale branch detection took 0.52 seconds for the Home Assistant frontend (24,000 commits) and 1.2 seconds for Home Assistant core (126,000 commits). git-trim took 2.0 and 4.9 seconds. These numbers are local and not thoroughly tested on different hardware, so read them as a rough guide. git-pare uses all processor cores, so its times change with the number of cores. See the benchmark documentation in [DEVELOPING.md](docs/DEVELOPING.md#benchmark) for further details.
 
 ### Performance optimisation with git's commit-graph
 

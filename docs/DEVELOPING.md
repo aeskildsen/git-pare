@@ -76,15 +76,15 @@ The table shows the mean time of three runs after one warm-up run, and the peak 
 
 | Repository | Commits | git-pare, commit-graph | git-pare, none | git-trim, commit-graph | git-trim, none |
 |---|---|---|---|---|---|
-| ripgrep | 2,381 | 0.029 s (15) | 0.028 s (15) | 0.12 s (15) | 0.14 s (15) |
-| Home Assistant frontend | 23,677 | 0.68 s (258) | 0.77 s (259) | 1.97 s (125) | 2.25 s (137) |
+| ripgrep | 2,381 | 0.022 s (15) | 0.033 s (15) | 0.12 s (15) | 0.14 s (15) |
+| Home Assistant frontend | 23,677 | 0.52 s (258) | 0.60 s (257) | 1.97 s (125) | 2.25 s (137) |
 | SuperCollider | 27,221 | 0.45 s (204) | 0.61 s (216) | 2.54 s (175) | 2.99 s (188) |
 | Home Assistant core | 126,170 | 1.21 s (334) | 1.28 s (343) | 4.85 s (292) | 5.66 s (302) |
 | Linux kernel | 1,510,628 | 85 s (3,751) | 211 s (3,745) | 18 min (3,447) | 19 min (5,033) |
 
 How to read it:
 
-- The git-pare numbers are from 2026-12-20, the git-trim numbers from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines. git-pare uses all processor threads, so its times change with the number of threads.
+- The git-pare numbers are from 2026-12-21 (ripgrep and the Home Assistant frontend) and 2026-12-20 (the others), the git-trim numbers from 2026-12-17. git-trim is 0.4.4. The other tools are git 2.56.0 and hyperfine 2.0.0. The machine is one Linux laptop with 12 threads and 16 GB of memory. We did not repeat the measurements on other machines. git-pare uses all processor threads, so its times change with the number of threads.
 - The tools do different work. git-pare finds merged, rebased, squashed and stacked branches by change-hash. git-trim has its own methods, and it runs here with `--no-update --dry-run --delete local`. So the table compares two tools on one task, not two implementations of the same algorithm.
 - The test branches are made by `bench/run.sh`. A real repository has other branches, and its files can be out of the operating-system file cache. The benchmark runs one warm-up run, so the table does not show that case.
 - Each commit of a test branch has a date one second after its parent, as in a real repository. The dates matter without a commit-graph: git searches the history by commit date, and a branch commit that is older than the history under it makes the search slower. The same dates apply to both tools.

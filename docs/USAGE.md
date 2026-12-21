@@ -16,6 +16,7 @@ This page has the details that the [README](../README.md) leaves out: every opti
 | `--unprotect <NAMES>` | Allow git-pare to delete branches that it protects without this option. See [Protected branches](#protected-branches). |
 | `--depth <N>` | Search for repositories to this number of directory levels. The default is 2. |
 | `--color <WHEN>` | `auto`, `always` or `never`. The default is `auto`. |
+| `--man` | Write the manual page in roff format to stdout, and do nothing else. See [Install](../README.md#install) for where to put it, so that `git pare --help` opens it. |
 
 ## The base branch
 
